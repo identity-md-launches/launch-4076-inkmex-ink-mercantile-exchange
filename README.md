@@ -42,7 +42,7 @@ Corn, wheat and coffee are not listed: no free feed with browser access and real
 - Orders fill at the live mid-market price, with no fee, spread or funding.
 - Margin is notional value divided by leverage, held per position. Liquidation is the price where the loss equals the margin.
 - A full contract follows the COMEX or NYMEX size (100 oz of gold, 1,000 barrels of WTI). Mini is one tenth, micro is one hundredth.
-- When you return, `replay` in `src/lib/engine.ts` checks the price history since your last visit and applies any stop-loss, take-profit or liquidation that was reached.
+- When you return, `replay` in `src/lib/engine.ts` checks the price history since your last visit and applies any stop-loss, take-profit or liquidation that was reached. Live prices that arrive during that check are tested too, and whichever level was reached first closes the position.
 - The account, board and settings are kept in `localStorage`. The leaderboard is local; shared results are self-reported.
 
 ## Code map

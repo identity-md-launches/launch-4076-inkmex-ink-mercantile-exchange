@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyPrices, closePosition, contractsFor, liquidationPrice, newAccount, openPosition, parseAccount, pnlAt, quoteOrder, replay, soundLevels, summarize, validateOrder, type Candle, type OrderInput } from './engine'
+import { applyPrices, closePosition, contractsFor, firstHit, liquidationPrice, newAccount, openPosition, parseAccount, pnlAt, quoteOrder, replay, soundLevels, summarize, validateOrder, type Candle, type OrderInput } from './engine'
 import { competitionReturn, themeOf, weekEnd, weekOf, weekStart } from './competition'
 import { codeFrom, decodeResult, encodeResult } from './share'
 import { num, signedPct, signedUsd, tokenUsd } from './format'
@@ -88,6 +88,27 @@ describe('account', () => {
     const b = openPosition(newAccount(NOW), order({ side: 'short', stop: 3550, take: 3400 }), 3500, NOW).account
     expect(applyPrices(b, { GC: 3551 }, NOW).closed[0]).toMatchObject({ reason: 'stop-loss', pnl: -510 })
     expect(applyPrices(b, { GC: 3399 }, NOW).closed[0].reason).toBe('take-profit')
+  })
+})
+
+describe('a live quote that lands while history is being read', () => {
+  const liq = { reason: 'liquidation', exit: 3150, at: NOW + 90_000 } as const
+  const take = { reason: 'take-profit', exit: 3600, at: NOW + 60_000 } as const
+  it('stands when history shows nothing', () => {
+    expect(firstHit(null, liq, 60_000)).toBe(liq)
+    expect(firstHit(take, null, 60_000)).toBe(take)
+    expect(firstHit(null, null, 60_000)).toBeNull()
+  })
+  it('gives way to an earlier hit in history, and beats a later one', () => {
+    const early = { ...take, at: NOW }
+    const late = { ...take, at: NOW + 120_000 }
+    expect(firstHit(early, liq, 60_000)).toBe(early)
+    expect(firstHit(late, liq, 60_000)).toBe(liq)
+  })
+  it('takes the losing level when both fall in one candle', () => {
+    expect(firstHit(take, liq, 60_000)).toBe(liq)
+    const stop = { reason: 'stop-loss', exit: 3450, at: NOW + 60_000 } as const
+    expect(firstHit(stop, { ...take, at: NOW + 90_000 }, 60_000)).toBe(stop)
   })
 })
 

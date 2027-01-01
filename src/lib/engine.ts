@@ -182,13 +182,14 @@ export function applyPrices(a: Account, prices: PriceMap, now: number): { accoun
   return { account, closed }
 }
 
+export interface Hit { reason: CloseReason; exit: number; at: number }
 export interface Candle { t: number; o: number; h: number; l: number; c: number; v: number }
 
 /**
  * Walks candles that printed while the tab was shut and returns the first level that was hit.
  * Inside one candle the order of high and low is unknown, so the losing level is assumed to come first.
  */
-export function replay(p: Position, candles: Candle[], from: number): { reason: CloseReason; exit: number; at: number } | null {
+export function replay(p: Position, candles: Candle[], from: number): Hit | null {
   const long = p.side === 'long'
   const liq = liquidationPrice(p.side, p.entry, p.leverage)
   const start = Math.max(from, p.openedAt)
@@ -203,6 +204,16 @@ export function replay(p: Position, candles: Candle[], from: number): { reason: 
     if (p.take !== null && (long ? best >= p.take : best <= p.take)) return { reason: 'take-profit', exit: p.take, at: c.t }
   }
   return null
+}
+
+/**
+ * Which came first: a hit found in price history, or one seen on a live quote. A candle only dates its hit
+ * to the candle's start, so when both fall inside one candle a take-profit gives way to the losing level.
+ */
+export function firstHit(past: Hit | null, live: Hit | null, candleMs: number): Hit | null {
+  if (!past || !live) return past ?? live
+  if (live.at < past.at) return live
+  return past.reason === 'take-profit' && live.reason !== 'take-profit' && live.at < past.at + candleMs ? live : past
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)

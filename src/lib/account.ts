@@ -3,7 +3,7 @@ import { MARKET, isMarketId, type MarketId } from '../config/markets'
 import { weekOf } from './competition'
 import * as engine from './engine'
 import type { Account, OrderInput, Trade } from './engine'
-import { fetchCandles, isLive, onTick, quotes, type Interval } from './feed'
+import { INTERVAL_MS, fetchCandles, isLive, onTick, quotes, type Interval } from './feed'
 import { num, signedUsd } from './format'
 import { decodeResult, type Result } from './share'
 import { createStore, readJson, writeJson } from './store'
@@ -39,7 +39,7 @@ export function placeOrder(o: OrderInput): { error: string } | { position: engin
   if (price === null) return { error: NO_PRICE }
   try {
     const r = engine.openPosition(latest(), o, price, Date.now())
-    seen[o.market] = Date.now()
+    if (!checking.has(o.market)) seen[o.market] = Date.now()
     commit(r.account)
     return { position: r.position }
   } catch (e) {
@@ -53,6 +53,8 @@ export function closeAtMarket(id: string, contracts?: number): { error: string }
   if (!p) return { error: 'This position is already closed.' }
   const price = livePrice(p.market)
   if (price === null) return { error: NO_PRICE }
+  const due = checking.get(p.market)?.hits.get(id)
+  if (due) return { error: `The price already reached this position’s ${{ liquidation: 'liquidation price', 'stop-loss': 'stop-loss', 'take-profit': 'take-profit', manual: '' }[due.reason]}. It closes as soon as the price history is checked.` }
   const r = engine.closePosition(a, id, price, Date.now(), 'manual', contracts)!
   commit(r.account)
   return { trade: r.trade }
@@ -113,7 +115,12 @@ export function resetAccount() {
 const seen: Partial<Record<MarketId, number>> = {}
 const rawSeen = readJson(SEEN_KEY) as Record<string, unknown> | null
 if (rawSeen && typeof rawSeen === 'object') for (const [k, v] of Object.entries(rawSeen)) if (isMarketId(k) && typeof v === 'number') seen[k] = v
-const replaying = new Map<MarketId, number>()
+/**
+ * Markets whose history is being read after a gap. Live quotes keep arriving meanwhile, so each one is tested
+ * as it comes and the first level it hits is kept until the history is in, since that may hold an earlier hit.
+ */
+interface Check { tries: number; held: engine.Position[]; hits: Map<string, engine.Hit> }
+const checking = new Map<MarketId, Check>()
 const GAP_MS = 90_000
 
 function announce(t: Trade) {
@@ -126,33 +133,44 @@ function announce(t: Trade) {
   })
 }
 
-async function catchUp(id: MarketId, from: number) {
+function noteQuote(id: MarketId, check: Check, price: number, at: number) {
+  for (const p of account.get().positions) {
+    const hit = p.market === id && !check.hits.has(p.id) && engine.trigger(p, price)
+    if (hit) check.hits.set(p.id, { ...hit, at })
+  }
+}
+
+/** Closes what the gap or the quotes since then reached. Without candles, only the quotes count. */
+function settle(id: MarketId, check: Check, from: number, candles: engine.Candle[], candleMs: number) {
+  let a = latest()
+  for (const p of a.positions.filter((x) => x.market === id)) {
+    // Levels changed during the check do not apply to prices from before it.
+    const past = engine.replay(check.held.find((x) => x.id === p.id) ?? p, candles, from)
+    const hit = engine.firstHit(past, check.hits.get(p.id) ?? null, candleMs)
+    const r = hit && engine.closePosition(a, p.id, hit.exit, hit.at, hit.reason, undefined, hit === past)
+    if (r) {
+      a = r.account
+      announce(r.trade)
+    }
+  }
+  commit(a)
+  seen[id] = Date.now()
+  checking.delete(id)
+}
+
+async function catchUp(id: MarketId, from: number, check: Check) {
   const gap = Date.now() - from
   const interval: Interval = gap < 3 * 86_400_000 ? '1m' : gap < 16 * 86_400_000 ? '5m' : '1h'
   try {
     const candles = await fetchCandles(MARKET[id].coin, interval, from)
-    let a = latest()
-    for (const p of a.positions.filter((x) => x.market === id)) {
-      const hit = engine.replay(p, candles, from)
-      const r = hit && engine.closePosition(a, p.id, hit.exit, hit.at, hit.reason, undefined, true)
-      if (r) {
-        a = r.account
-        announce(r.trade)
-      }
-    }
-    commit(a)
-    seen[id] = Date.now()
-    replaying.delete(id)
+    settle(id, check, from, candles, INTERVAL_MS[interval])
   } catch {
-    const tries = (replaying.get(id) ?? 0) + 1
-    if (tries < 4) {
-      replaying.set(id, tries)
-      setTimeout(() => catchUp(id, from), 4000 * tries)
+    if (++check.tries < 4) {
+      setTimeout(() => catchUp(id, from, check), 4000 * check.tries)
       return
     }
     toast({ title: `Could not check ${MARKET[id].name} history`, body: 'Prices while the site was closed could not be loaded, so stops and liquidations from that time were not applied.', sticky: true })
-    seen[id] = Date.now()
-    replaying.delete(id)
+    settle(id, check, from, [], 0)
   }
 }
 
@@ -168,15 +186,22 @@ export function startAccount() {
         seen[id] = now
         continue
       }
-      if (replaying.has(id)) continue
+      const price = quotes.get()[id]!.price
+      const busy = checking.get(id)
+      if (busy) {
+        noteQuote(id, busy, price, now)
+        continue
+      }
       const last = seen[id] ?? Math.min(...account.get().positions.filter((p) => p.market === id).map((p) => p.openedAt))
       if (now - last > GAP_MS) {
-        replaying.set(id, 0)
-        catchUp(id, last)
+        const check: Check = { tries: 0, held: account.get().positions, hits: new Map() }
+        checking.set(id, check)
+        noteQuote(id, check, price, now)
+        catchUp(id, last, check)
         continue
       }
       seen[id] = now
-      ready[id] = quotes.get()[id]!.price
+      ready[id] = price
     }
     if (!Object.keys(ready).length) return
     if (!engine.applyPrices(account.get(), ready, now).closed.length) return

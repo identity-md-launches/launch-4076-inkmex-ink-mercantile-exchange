@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { LEVERAGES, MARKET, SIZES, contractUnits, sizeName, type Market } from '../config/markets'
 import { livePrice, placeOrder } from '../lib/account'
 import { contractsFor, pnlAt, quoteOrder, soundLevels, validateOrder, type OrderErrors, type OrderInput, type Side } from '../lib/engine'
@@ -44,6 +44,38 @@ export function Ladder({ market, side, entry, units, margin, liq, stop, take, en
   )
 }
 
+/**
+ * Beside the chart, the submit row sticks to the bottom of the window. This gives back the same height from the
+ * fields above it, which then scroll in their own box, so the row never covers them. The margin makes up for the
+ * height taken, so nothing else on the page moves.
+ */
+function useTicketFit() {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = ref.current!
+    if (!box.closest('.ticket-side')) return
+    const fields = box.firstElementChild as HTMLElement
+    const end = box.nextElementSibling as HTMLElement
+    const fit = () => {
+      const full = fields.getBoundingClientRect().height
+      const over = Math.min(full, Math.max(0, box.getBoundingClientRect().top + full + end.offsetHeight - innerHeight))
+      box.style.maxHeight = over ? `${full - over}px` : ''
+      box.style.marginBottom = over ? `${over}px` : ''
+    }
+    fit()
+    const sizes = new ResizeObserver(fit)
+    for (const el of [fields, end, document.body]) sizes.observe(el)
+    addEventListener('scroll', fit, { passive: true })
+    addEventListener('resize', fit)
+    return () => {
+      sizes.disconnect()
+      removeEventListener('scroll', fit)
+      removeEventListener('resize', fit)
+    }
+  }, [])
+  return ref
+}
+
 const PRESETS = [0.1, 0.25, 0.5, 1]
 
 export function Ticket() {
@@ -55,6 +87,7 @@ export function Ticket() {
   const live = useLive(q)
   const [errors, setErrors] = useState<OrderErrors>({})
   const form = useRef<HTMLFormElement>(null)
+  const body = useTicketFit()
   const id = useId()
   const order = toOrder(t)
   const price = q?.price
@@ -90,39 +123,43 @@ export function Ticket() {
 
   return (
     <form ref={form} className="ticket" noValidate aria-label={`Order ticket, ${m.name}`} onSubmit={(e) => { e.preventDefault(); review() }}>
-      <Segmented<Side> legend="Direction" hideLegend name="side" className="seg-side" value={t.side} onChange={(side) => patchTicket({ side })} options={[
-        { value: 'long', label: <><Icon name="up" />Long</> },
-        { value: 'short', label: <><Icon name="down" />Short</> },
-      ]} />
-      <Segmented legend="Leverage" name="lev" value={t.leverage} onChange={(leverage) => patchTicket({ leverage })} options={LEVERAGES.map((l) => ({ value: l, label: `${l}x` }))} />
-      <Segmented legend={`Contract size, ${m.unit}`} name="size" value={t.size} onChange={(size) => patchTicket({ size, contracts: '1' })} options={SIZES.map((s) => ({ value: s.id, label: s.name, hint: qty(contractUnits(m, s.id)) }))} />
-      <div className="field">
-        <div className="label-row"><label className="label" htmlFor={id + 'n'}>Contracts</label><span>Free balance <span className="num">{usd(sum.free)}</span></span></div>
-        <div className="amount">
-          <div className="stepper">
-            <button type="button" aria-label="One contract less" disabled={n <= 1} onClick={() => step(-1)}><Icon name="minus" /></button>
-            <input id={id + 'n'} name="contracts" className="num" inputMode="numeric" autoComplete="off" value={t.contracts} aria-invalid={errors.contracts ? true : undefined} aria-describedby={errors.contracts ? id + 'ne' : undefined} onChange={(e) => patchTicket({ contracts: e.target.value })} />
-            <button type="button" aria-label="One contract more" onClick={() => step(1)}><Icon name="plus" /></button>
+      <div className="ticket-body" ref={body}>
+        <div className="ticket-fields">
+          <Segmented<Side> legend="Direction" hideLegend name="side" className="seg-side" value={t.side} onChange={(side) => patchTicket({ side })} options={[
+            { value: 'long', label: <><Icon name="up" />Long</> },
+            { value: 'short', label: <><Icon name="down" />Short</> },
+          ]} />
+          <Segmented legend="Leverage" name="lev" value={t.leverage} onChange={(leverage) => patchTicket({ leverage })} options={LEVERAGES.map((l) => ({ value: l, label: `${l}x` }))} />
+          <Segmented legend={`Contract size, ${m.unit}`} name="size" value={t.size} onChange={(size) => patchTicket({ size, contracts: '1' })} options={SIZES.map((s) => ({ value: s.id, label: s.name, hint: qty(contractUnits(m, s.id)) }))} />
+          <div className="field">
+            <div className="label-row"><label className="label" htmlFor={id + 'n'}>Contracts</label><span>Free balance <span className="num">{usd(sum.free)}</span></span></div>
+            <div className="amount">
+              <div className="stepper">
+                <button type="button" aria-label="One contract less" disabled={n <= 1} onClick={() => step(-1)}><Icon name="minus" /></button>
+                <input id={id + 'n'} name="contracts" className="num" inputMode="numeric" autoComplete="off" value={t.contracts} aria-invalid={errors.contracts ? true : undefined} aria-describedby={errors.contracts ? id + 'ne' : undefined} onChange={(e) => patchTicket({ contracts: e.target.value })} />
+                <button type="button" aria-label="One contract more" onClick={() => step(1)}><Icon name="plus" /></button>
+              </div>
+              <div className="presets" role="group" aria-label="Share of free balance to use as margin">
+                {PRESETS.map((p) => {
+                  const k = maxFor(p)
+                  return <button key={p} type="button" disabled={k < 1} aria-pressed={k > 0 && n === k} title={k < 1 ? 'One contract at this size needs more margin than this' : undefined} onClick={() => patchTicket({ contracts: String(k) })}>{p === 1 ? 'Max' : `${p * 100}%`}</button>
+                })}
+              </div>
+            </div>
+            {errors.contracts ? <p className="error" id={id + 'ne'} role="alert">{errors.contracts}</p> : null}
           </div>
-          <div className="presets" role="group" aria-label="Share of free balance to use as margin">
-            {PRESETS.map((p) => {
-              const k = maxFor(p)
-              return <button key={p} type="button" disabled={k < 1} aria-pressed={k > 0 && n === k} title={k < 1 ? 'One contract at this size needs more margin than this' : undefined} onClick={() => patchTicket({ contracts: String(k) })}>{p === 1 ? 'Max' : `${p * 100}%`}</button>
-            })}
+          <div>
+            <div className="pair">{field('stop', 'Stop-loss')}{field('take', 'Take-profit')}</div>
+            {errors.stop ? <p className="error" id={id + 'stope'} role="alert">{errors.stop}</p> : null}
+            {errors.take ? <p className="error" id={id + 'takee'} role="alert">{errors.take}</p> : null}
           </div>
+          <dl className="sums">
+            <div><dt>Notional value</dt><dd className="num">{quote ? usd(quote.notional) : 'Unavailable'}</dd></div>
+            <div><dt>Margin needed</dt><dd className="num">{quote ? usd(quote.margin) : 'Unavailable'}</dd></div>
+          </dl>
+          {quote && price ? <Ladder market={m} side={t.side} entry={price} units={quote.units} margin={quote.margin} liq={quote.liq} {...soundLevels(t.side, price, quote.liq, order.stop, order.take)} /> : <div className="ladder-wait">{'Waiting for a price'}</div>}
         </div>
-        {errors.contracts ? <p className="error" id={id + 'ne'} role="alert">{errors.contracts}</p> : null}
       </div>
-      <div>
-        <div className="pair">{field('stop', 'Stop-loss')}{field('take', 'Take-profit')}</div>
-        {errors.stop ? <p className="error" id={id + 'stope'} role="alert">{errors.stop}</p> : null}
-        {errors.take ? <p className="error" id={id + 'takee'} role="alert">{errors.take}</p> : null}
-      </div>
-      <dl className="sums">
-        <div><dt>Notional value</dt><dd className="num">{quote ? usd(quote.notional) : 'Unavailable'}</dd></div>
-        <div><dt>Margin needed</dt><dd className="num">{quote ? usd(quote.margin) : 'Unavailable'}</dd></div>
-      </dl>
-      {quote && price ? <Ladder market={m} side={t.side} entry={price} units={quote.units} margin={quote.margin} liq={quote.liq} {...soundLevels(t.side, price, quote.liq, order.stop, order.take)} /> : <div className="ladder-wait">{'Waiting for a price'}</div>}
       <div className="ticket-end">
         {!live && q && !errors.form ? <p className="notice">Prices are not live, so new orders are paused. They open again when the feed reconnects.</p> : null}
         {errors.form ? <p className="error" role="alert">{errors.form}</p> : null}

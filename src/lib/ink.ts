@@ -31,6 +31,9 @@ export interface InkState {
   volume24h: number | null
 }
 
+/** When the dollar price was last true. One worked out from the pool is only as fresh as the older of its two reads. */
+export const usdReadAt = (s: InkState) => (s.usdFrom === 'pool' ? Math.min(s.at, s.usdAt) : s.usdAt)
+
 export const ink = createStore<InkState>({
   status: 'loading', at: 0, block: null, name: null, supply: null, poolPrice: null, atLaunchPrice: false, usd: null, usdAt: 0, usdFrom: null, usdTried: false, volume24h: null,
 })

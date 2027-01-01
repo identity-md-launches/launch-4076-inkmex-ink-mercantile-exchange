@@ -17,9 +17,9 @@ Choices made where the brief left room:
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` | Passed |
-| `npm test` | 20 of 20 passed |
+| `npm test` | 23 of 23 passed |
 | `npm run build` | Passed. `dist/` is about 0.8 MB |
-| Interaction script, this revision | 38 of 38 passed |
+| Interaction script, first revision | 38 of 38 passed |
 | Horizontal overflow at 320, 360, 390, 768, 1024, 1440, feed up and feed down | None |
 | Text at 200% (browser font size 32 px, 640, 720 and 1440 wide), feed up and feed down | No overflow. The previous export overflowed at 640 with the feed down |
 | Layout shift on load, first visit | 0.005 at 1440, 0.005 at 390, 0.016 at 360 |
@@ -28,7 +28,7 @@ Choices made where the brief left room:
 | 390 wide, 1.6 Mbps, 150 ms latency, 4x CPU slowdown | First round only, not repeated: first paint 0.95 s, live prices about 4.6 s |
 | Design probe `taste@1` | 13 of 16 |
 
-This revision's script covered: search and market stepping by keyboard, direction, leverage and size keys, no shortcuts while typing, a level that is not valid, review, cancel and confirm, the liquidation note and Levels, free balance, reload, partial and full close, history, reset, the help panel, the leaderboard and listing pages, orders refused while prices are old, and the state with no prices at all.
+The first revision's script covered: search and market stepping by keyboard, direction, leverage and size keys, no shortcuts while typing, a level that is not valid, review, cancel and confirm, the liquidation note and Levels, free balance, reload, partial and full close, history, reset, the help panel, the leaderboard and listing pages, orders refused while prices are old, and the state with no prices at all.
 
 The first round's longer script (39 of 39 then, not repeated in full) also covered: search, market stepping, direction, leverage and size from the keyboard; no shortcuts while typing; a rejected stop-loss with focus moved to it; review, cancel and confirm; margin and balance figures; crosshair tooltip; partial and full close; trade history; reload; joining the week; the result card and link, opened in a second browser profile; a bad link; reset; section highlighting; the phone ticket sheet; a live liquidation; a stop-loss applied from history after time away; cached prices with their time; refused orders while prices are old; and the state with no prices at all.
 
@@ -63,7 +63,32 @@ Also fixed: the search dialog scrolled sideways by 6 px at 360 (`src/styles.css`
 Two side effects of these fixes were found and repaired:
 
 - `src/components/bits.tsx`, `PriceLine`: with both the 24h change and a full timestamp, the hero was two lines taller until the feed connected, and layout shift at 390 rose to 0.148. An old price now shows its time in place of the change, on one line.
-- `src/styles.css`, `.ticket`: the sticky button covered the Stop-loss row at 1440×900 and the probe's layout check failed. Free balance moved beside the Contracts label and gaps went from 11 to 8 px, so the whole ticket fits. On shorter windows the button still covers the ladder until you scroll.
+- `src/styles.css`, `.ticket`: the sticky button covered the Stop-loss row at 1440×900 and the probe's layout check failed. Free balance moved beside the Contracts label and gaps went from 11 to 8 px, so the whole ticket fits. On shorter windows the button still covered the ladder; the second revision below fixes that.
+
+## Second revision after independent review
+
+Each report was reproduced on the previous export in Chromium, with the feeds replaced by controlled ones and the page clock moved by hand, then run again on the new export.
+
+| Report | Before | After |
+| --- | --- | --- |
+| A liquidation tick lost during catch-up (3,149.00 after a 120 s gap, history misses it, price recovers to 3,156.00) | Positions 1, History 0, $0.00 realized | Positions 0, History 1, −$3,500.00 realized, closed at 3,150.00 |
+| The same, when the breach is a later quote, or when all four history requests fail | Position stayed open | Liquidated at 3,150.00 |
+| Cached tape prices without a time, 390 wide | Platinum in view with "+3.09%" and no time | "1,440.00 Last price 31 Dec, 21:45 UTC" on every cached item; live items keep their 24h change |
+| $INKCU on the tape with Ink down for 6 min 12 s | "$0.00000315 Ink block 65,274,821" | "$0.00000315 read 6 min ago", the same age as the hero |
+| Review button over the ticket, 1280×720 | Both totals under the button row | Both totals visible above it at page top; the ladder is reached by scrolling the ticket |
+| The same, 1366×768 | Ladder caption under the button row | Caption visible above it; the rest by scrolling |
+| The same, 1440×900 | Whole ticket visible | Unchanged, same positions to the pixel |
+
+How it works now (`src/lib/account.ts`, `noteQuote` and `settle`; `firstHit` in `src/lib/engine.ts`): while history is being read, every live quote is tested when it arrives, against the levels the position has at that moment. The first level it reaches is kept with its time. When history is in, or has failed for the last time, the earlier of the two hits closes the position.
+
+Two more faults in the same path were reproduced and fixed with it:
+
+- Closing by hand during the check escaped a liquidation already received (−$3,450.00 instead of −$3,500.00). The close is now refused with the reason until the check ends.
+- A stop-loss set during the check was applied to prices from before it was set. History is now tested against the levels held when the check began.
+
+Also checked on the new build: no breach keeps the position open, and the next breach closes it at once; an earlier hit in history still wins; with only DexScreener down, or with a direct DexScreener price and Ink down, the tape shows the right age; typing levels moves nothing at 1280×720, 1366×768, 1440×900, 1100×768 and 900×600; every Tab stop in the ticket is visible at 1280×720; the wheel scrolls the ticket, then the page; classic scrollbars do not narrow the fields. With the real feeds: an order on desktop and in the phone sheet, no overflow at 320, 360, 390, 768, 1024 and 1440, no console errors. Layout shift in that run was 0.005 to 0.027, and 0.069 at 320 wide.
+
+Not repeated in this revision: the 38-step interaction script, 200% text, and the slow-network run.
 
 ## Better Interface review
 
@@ -99,6 +124,8 @@ The token's own name field is `` Tokenized Copper` ``, with a stray backtick at 
 ## Limitations
 
 - Not run: Safari or Firefox (a WebKit build was present but could not start, because this machine lacks `libevent-2.1`), a physical phone, a screen reader, and browser-native zoom (a 720-wide window stood in for 200%).
+- A level reached by a live quote during the history check is held in memory. If the page is closed in those seconds, the next visit relies on price history for it.
+- At 1100×768 and 900×600 the hero is taller, so the order totals need a short scroll inside the ticket.
 - The Ink explorer answers automated requests with a bot check, so its links were built from verified addresses but not opened.
 - The repository address was not supplied. The footer offers the source as a download until `site.config.json` has a link.
 - `og:image` is relative, because the final address is not known.

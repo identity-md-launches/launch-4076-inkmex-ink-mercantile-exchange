@@ -74,7 +74,7 @@ Breakpoints are in `rem`, so they also respond to a larger browser font size:
 | 390 px | Sparklines are hidden. |
 | 380 px | The chart toolbar wraps to two rows. |
 
-Beside the chart, the ticket's submit row (`.ticket-side .ticket-end`) sticks to the bottom of the window, so the order can be placed from any laptop height. The whole ticket fits a 900 px tall window without covering a row. The phone sheet does the same. The chart bar, chart note and ladder reserve their full height, so loading or typing a level moves nothing.
+Beside the chart, the ticket's submit row (`.ticket-side .ticket-end`) sticks to the bottom of the window, so the order can be placed from any laptop height. The fields, totals and ladder above it are their own box (`.ticket-body`). `useTicketFit` in `Ticket.tsx` shortens that box by whatever part of the ticket is below the window, and it scrolls, so the submit row never covers a field or a figure. It grows back as the page scrolls. The whole ticket fits a 900 px tall window without scrolling. Windows 800 px tall or less (`max-height: 50rem`) use a tighter hero and 32 px ticket controls, which keeps both order totals on the first screen at 1280 × 720. In the phone sheet the submit row sticks to the bottom of the dialog. The chart bar, chart note and ladder reserve their full height, so loading or typing a level moves nothing.
 
 On touch screens (`hover: none`) the menu does not offer keyboard shortcuts.
 
@@ -103,8 +103,8 @@ State changes take 150 to 250 ms with `--ease`. Changed prices tint for 250 ms (
 | `MarketPrice`, `Flash`, `Signed` | `bits.tsx` | Price with skeleton and "Unavailable" states; change tint; gain or loss color with a sign. |
 | `Freshness`, `InkAge` | `bits.tsx`, `Hero.tsx` | "Live", "Last price 1 Jan, 01:36 UTC", "read from Ink just now". Give `InkAge` the older time when a figure has two sources. |
 | `PriceLine` | `bits.tsx` | One line under a main price: 24h change and "Live", or "Last 1 Jan, 01:36 UTC" once the price is old. |
-| `StaleNote` | `bits.tsx` | `Freshness` that appears only while a price is old. For lists: board on narrow screens, market search. |
-| `TapeTime` | `Header.tsx` | First item of the tape while any price is old: "Last prices" or, if only some are, "Oldest price", with the time. |
+| `StaleNote` | `bits.tsx` | `Freshness` that appears only while a price is old. For lists: board on narrow screens, market search, and the ticker tape, where it takes the place of the 24h change. |
+| `TapeItem` | `Header.tsx` | Name, price, and the 24h change while live or the `StaleNote` once old, so each price carries its own time. The $INKCU item shows the Ink block while that read is fresh, and "read 6 min ago" once the dollar price is older than 3 minutes (`usdReadAt` in `ink.ts`). |
 | `CopyButton`, `Out` | `bits.tsx` | Copy with confirmation; external link with a new-tab note. |
 | `Ladder` | `Ticket.tsx` | Levels of one order or position, highest price first, with P&L at each. Always four rows: an empty level reads "None", a rejected one "Not valid". Run levels through `soundLevels` first. Always captioned as derived. |
 | Tables | `.data` in `styles.css` | First column left, the rest right. Add `.stack` and `data-label` for cards on narrow screens. |
