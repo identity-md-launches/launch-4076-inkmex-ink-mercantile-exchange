@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { MARKET, type Market, type MarketId } from '../config/markets'
-import { connection, isLive, quotes, type Quote } from '../lib/feed'
+import { connection, isLive, quotes, type Connection, type Quote, type Source } from '../lib/feed'
 import { dateTimeUtc, num, signedPct, tone } from '../lib/format'
 import { useStore } from '../lib/store'
 import { copyText, reducedMotion, useNow } from '../lib/ui'
@@ -64,10 +64,15 @@ export function Flash({ value, children, className = '' }: { value: number | und
   return <span ref={ref} className={`flash num ${className}`}>{children}</span>
 }
 
+/** Hyperliquid is out of reach, so a market without a price will not get one soon. */
+const isDown = (c: Connection) => c === 'offline' || c === 'fallback'
+/** What a price from each source is called. Only Hyperliquid's own prices are ever called live. */
+export const SOURCE: Record<Source, string> = { hyperliquid: 'Live', spot: 'Spot fallback', local: 'Simulated (local)' }
+
 export function MarketPrice({ id, className }: { id: MarketId; className?: string }) {
   const q = useQuote(id)
   const conn = useStore(connection, (c) => c)
-  if (!q) return conn === 'offline' ? <span className={`muted ${className ?? ''}`}>Unavailable</span> : <Skeleton w="9ch" className={className} />
+  if (!q) return isDown(conn) ? <span className={`muted ${className ?? ''}`}>Unavailable</span> : <Skeleton w="9ch" className={className} />
   return <Flash value={q.price} className={className}>{num(q.price, MARKET[id].decimals)}</Flash>
 }
 
@@ -76,34 +81,44 @@ export const Signed = ({ value, children, className = '' }: { value: number; chi
   <span className={`num ${tone(value)} ${className}`}>{children}</span>
 )
 
-/** One honest line about how old a price is. */
-export function Freshness({ id, prefix = '' }: { id: MarketId; prefix?: string }) {
+/** One honest line about where a price comes from and how old it is. */
+export function Freshness({ id }: { id: MarketId }) {
   const q = useQuote(id)
   const live = useLive(q)
   const conn = useStore(connection, (c) => c)
-  if (!q) return <span className="fresh">{conn === 'offline' ? 'Feed unavailable' : 'Connecting'}</span>
-  return live
-    ? <span className="fresh"><i className="dot" />{prefix}{prefix ? 'live' : 'Live'}</span>
-    : <span className="fresh fresh-old">Last price <span>{dateTimeUtc(q.at)}</span></span>
+  if (!q) return <span className="fresh">{isDown(conn) ? 'Feed unavailable' : 'Connecting'}</span>
+  return live || q.source === 'local'
+    ? <span className="fresh"><i className="dot" />{SOURCE[q.source]}</span>
+    : <span className="fresh fresh-old">{q.source === 'spot' ? 'Last spot price' : 'Last price'} <span>{dateTimeUtc(q.at)}</span></span>
 }
 
 /**
- * The line under a main price: its 24h change and "Live", or, once the price is old, its time alone.
+ * The line under a main price: its 24h change and its source, or, once the price is old, its time alone.
  * Both fit one line from 360 px, so nothing moves when the feed connects or drops.
  */
 export function PriceLine({ id }: { id: MarketId }) {
   const q = useQuote(id)
   const live = useLive(q)
   const ch = changeOf(q)
-  if (q && !live) return <span className="fresh fresh-old">Last <span>{dateTimeUtc(q.at)}</span></span>
+  if (q && !live && q.source !== 'local') return <span className="fresh fresh-old">{q.source === 'spot' ? 'Last spot' : 'Last'} <span>{dateTimeUtc(q.at)}</span></span>
   return <>{ch ? <Signed value={ch.pct}>{signedPct(ch.pct)} <span className="bar-24">24h</span></Signed> : null}<Freshness id={id} /></>
 }
 
-/** The time of a price, shown only while that price is not live. */
-export function StaleNote({ id, className = '' }: { id: MarketId; className?: string }) {
+/** For lists: the time of an old price, or the source of one that is not from Hyperliquid. Live ones need no note. */
+export function SourceNote({ id, className = '' }: { id: MarketId; className?: string }) {
   const q = useQuote(id)
   const live = useLive(q)
-  return q && !live ? <small className={className}><Freshness id={id} /></small> : null
+  return q && (!live || q.source !== 'hyperliquid') ? <small className={className}><Freshness id={id} /></small> : null
+}
+
+/** A market's 24h change, a placeholder while its first price loads, or a plain word when its source has none. */
+export function Change({ id, abs, short }: { id: MarketId; abs?: boolean; short?: boolean }) {
+  const q = useQuote(id)
+  const ch = changeOf(q)
+  const conn = useStore(connection, (c) => c)
+  if (ch) return <Signed value={ch.pct}>{abs ? `${ch.abs > 0 ? '+' : ''}${num(ch.abs, MARKET[id].decimals)}` : signedPct(ch.pct)}</Signed>
+  if (short) return null
+  return q || isDown(conn) ? <span className="muted">Unavailable</span> : <Skeleton w="6ch" />
 }
 
 export const Skeleton = ({ w, className = '' }: { w: string; className?: string }) => (

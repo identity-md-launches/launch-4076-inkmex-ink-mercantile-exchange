@@ -1,6 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { MAX_LISTINGS, allMarkets, decimalsFor, fullContract, parseAmount, type ListingDraft, type ListingErrors, type Market } from '../config/markets'
 import { DEXSCREENER, ECOSYSTEM, EXPLORER, INKCU, loadRepositoryUrl } from '../config/site'
-import { Mark, Out } from './bits'
+import { account, launchListing } from '../lib/account'
+import { amount, capUsd, compact, num, usd } from '../lib/format'
+import { useStore } from '../lib/store'
+import { dialog, openOnClick, toast } from '../lib/ui'
+import { Mark, MarketPrice, Out, SOURCE, Tile, useQuote } from './bits'
 
 const DIAGRAMS = [
   <svg key="1" width="208" height="104" viewBox="0 0 208 104" aria-hidden="true"><g className="d-line"><rect x="0.500" y="0.500" width="207" height="29" rx="6" /><rect x="0.500" y="74.500" width="207" height="29" rx="6" /></g><rect className="d-pick" x="0.500" y="37.500" width="207" height="29" rx="6" /><path className="d-accent" d="m186 52 4 4 7-8" /><text className="d-label" x="12" y="19">Gold</text><text className="d-label d-on" x="12" y="56">Copper</text><text className="d-label" x="12" y="93">WTI crude</text></svg>,
@@ -31,7 +36,8 @@ const FAQ: [string, ReactNode][] = [
   ['How does leverage work?', 'Leverage multiplies your exposure. At 5x, a $1,000 margin controls a $5,000 position, so a 1% price move changes your result by 5% of the margin. You can choose 1x, 2x, 5x or 10x.'],
   ['When is a position liquidated?', 'When its loss equals its margin. At 10x that is a 10% move against you, at 5x it is 20%, at 2x it is 50%. A 1x long is never liquidated. Each position has its own margin, so one liquidation does not touch the others.'],
   ['Where do the prices come from?', <>Prices, candles and the order book come from Hyperliquid’s XYZ perpetual markets, a free public feed. They follow COMEX and NYMEX futures but are not official exchange or settlement prices. For gold, silver, platinum and palladium, the terminal also shows a spot price from gold-api.com so you can compare. $INKCU figures are read from Ink and DexScreener.</>],
-  ['What happens if the feed stops?', 'The site shows the last price it received and the time it arrived. Opening and closing positions pause until live prices return.'],
+  ['What happens if the feed stops?', 'If Hyperliquid cannot be reached, gold, silver, platinum and palladium switch to spot prices from gold-api.com, labeled “Spot fallback”. You can keep trading them, and stops and liquidations still run. A spot price can differ from the one before it, so a level close to the market may be reached by the switch itself. Other markets show the last price and its time, and pause until Hyperliquid returns.'],
+  ['Can I list my own commodity?', <>Yes. <a className="link" href="#list">List a commodity</a> with a name, ticker, price and supply, and trade it at once. Its price is simulated: every 3 seconds it moves up to 0.15% in either direction, at random. It exists in this browser only.</>],
   ['What happens while the site is closed?', 'When you come back, the site checks the price history since your last visit and applies any stop-loss, take-profit or liquidation that was reached. If one candle touched two levels, the less favorable one is used.'],
   ['Are there fees?', 'No. Paper orders fill at the live mid-market price with no fee, spread or funding. Real markets charge all three, so real results would be worse.'],
   ['Where is my account saved?', 'In this browser only. There is no server and no sign-in. Another device or browser starts a new account.'],
@@ -52,7 +58,7 @@ export function Faq() {
 const RISKS = [
   ['You cannot win or lose money', 'Balances, profits and weekly competitions are pretend. Good results here do not mean real trades would do well.'],
   ['Leverage can wipe out a position', 'At 10x, a 10% move against you ends the position and the margin behind it. This can happen within minutes, or while you are away.'],
-  ['Price feeds can lag or fail', 'Public feeds go down and can differ from exchange prices. Trading pauses when prices are not live, but a short delay can still change your fill.'],
+  ['Price feeds can lag or fail', 'Public feeds go down and can differ from exchange prices. Precious metals then use spot prices and other markets pause, but a short delay can still change your fill.'],
   ['Clearing your browser deletes the account', 'Your balance, trades and leaderboard live in browser storage. Clearing site data or using a private window removes them for good.'],
   ['Tokens are a separate matter', '$INKCU is a real token on a public network and its price can go to zero. INKMEX has not verified any claim on physical copper.'],
 ]
@@ -92,32 +98,149 @@ export function Footer() {
   )
 }
 
+const BLANK: ListingDraft = { name: '', ticker: '', price: '', supply: '', unit: '' }
+const ORDER = ['name', 'ticker', 'price', 'supply', 'unit'] as const
+
+function Launcher() {
+  const [d, set] = useState(BLANK)
+  const [errors, setErrors] = useState<ListingErrors>({})
+  const [made, setMade] = useState<Market | null>(null)
+  const form = useRef<HTMLFormElement>(null)
+  const go = useRef<HTMLAnchorElement>(null)
+  const id = useId()
+  const price = parseAmount(d.price)
+  const supply = parseAmount(d.supply)
+  const unit = d.unit.trim() || 'unit'
+  useEffect(() => {
+    // In the middle of the window, clear of the toast at either end.
+    go.current?.focus({ preventScroll: true })
+    go.current?.scrollIntoView({ block: 'center', behavior: 'instant' })
+  }, [made])
+
+  const launch = () => {
+    const r = launchListing(d)
+    if ('errors' in r) {
+      setMade(null)
+      setErrors(r.errors)
+      const first = ORDER.find((k) => r.errors[k])
+      if (first) form.current?.querySelector<HTMLInputElement>(`[name="${first}"]`)?.focus()
+      return
+    }
+    setErrors({})
+    set(BLANK)
+    setMade(r.market)
+    toast({ title: `Launched: ${r.market.name}`, body: `${r.market.id} is open for paper trading in this browser.` })
+  }
+  const field = (name: keyof ListingDraft, label: string, hint: string, example: string, more: { inputMode?: 'decimal'; optional?: boolean; spellCheck?: boolean } = {}) => (
+    <div className="field">
+      <label className="form-label" htmlFor={id + name}>{label}{more.optional ? <span className="muted"> (optional)</span> : null}</label>
+      <input id={id + name} name={name} className={more.inputMode || name === 'ticker' ? 'input num' : 'input'} autoComplete="off" inputMode={more.inputMode} spellCheck={more.spellCheck} required={!more.optional} placeholder={example} value={d[name]}
+        aria-invalid={errors[name] ? true : undefined} aria-describedby={id + name + 'h'}
+        onChange={(e) => {
+          const v = name === 'ticker' ? e.target.value.toUpperCase() : e.target.value
+          set((x) => ({ ...x, [name]: v }))
+          setErrors((x) => ({ ...x, [name]: undefined, form: undefined }))
+        }} />
+      <p id={id + name + 'h'} className={errors[name] ? 'error' : 'form-hint'} role={errors[name] ? 'alert' : undefined}>{errors[name] ?? hint}</p>
+    </div>
+  )
+  const none = <span className="muted">Not set</span>
+  return (
+    <section className="panel pad" aria-labelledby={id + 't'}>
+      <h2 id={id + 't'}>New paper market</h2>
+      <form ref={form} className="launch" noValidate onSubmit={(e) => { e.preventDefault(); launch() }}>
+        {field('name', 'Commodity name', '2 to 40 characters.', 'Maple syrup')}
+        <div className="launch-pair">
+          {field('ticker', 'Ticker', '2 to 8 letters or numbers.', 'MAPLE', { spellCheck: false })}
+          {field('unit', 'Unit', 'Up to 12 characters. “unit” if left empty.', 'barrel', { optional: true })}
+        </div>
+        <div className="launch-pair">
+          {field('price', 'Starting price, USD', `Per ${unit.slice(0, 12)}.`, '12.50', { inputMode: 'decimal' })}
+          {field('supply', 'Total supply', 'Sets the implied market cap.', '1,000,000', { inputMode: 'decimal' })}
+        </div>
+        <div className="preview" aria-labelledby={id + 'p'} role="group">
+          <h3 id={id + 'p'}>Preview</h3>
+          <dl>
+            <div><dt>Ticker</dt><dd className="num">{d.ticker.trim() || none}</dd></div>
+            <div><dt>Price</dt><dd className="num">{price > 0 ? `$${num(price, decimalsFor(price))}` : none}</dd></div>
+            <div><dt>Supply</dt><dd className="num">{supply > 0 ? amount(supply) : none}</dd></div>
+            <div><dt>Implied market cap</dt><dd className="num">{price > 0 && supply > 0 ? price * supply < 1e15 && price * supply >= 1 ? usd(price * supply) : capUsd(price * supply) : none}</dd></div>
+            <div><dt>Full contract</dt><dd className="num">{price > 0 ? `${amount(fullContract(price))} ${unit.slice(0, 12)}` : none}</dd></div>
+          </dl>
+        </div>
+        {errors.form ? <p className="error" role="alert">{errors.form}</p> : null}
+        <button type="submit" className={made ? 'btn btn-wide' : 'btn btn-primary btn-wide'}>Launch paper market</button>
+      </form>
+      {made ? (
+        <div className="launched">
+          <p><b>{made.name}</b> is open for paper trading at ${num(made.listing!.price, made.decimals)}.</p>
+          <a ref={go} className="btn btn-primary" href="#trade" onClick={openOnClick(made.id)}>Trade now<span className="sr">, {made.name}</span></a>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+function ListedRow({ m }: { m: Market }) {
+  const q = useQuote(m.id)
+  const open = useStore(account, (a) => a.positions.filter((p) => p.market === m.id).length)
+  const [refused, refuse] = useState(false)
+  useEffect(() => {
+    if (!open) refuse(false)
+  }, [open])
+  return (
+    <tr>
+      <th scope="row"><span className="rowlink"><Tile market={m} /><span><b>{m.name}</b><small>{m.id}, $ per {m.unit}</small></span></span></th>
+      <td data-label="Price"><MarketPrice id={m.id} /><small className="listed-feed">{SOURCE.local}</small></td>
+      <td data-label="Supply" className="num">{compact(m.listing!.supply)}</td>
+      <td data-label="Implied cap" className="num">{q ? capUsd(q.price * m.listing!.supply) : 'Unavailable'}</td>
+      <td data-label="Full contract" className="num">{amount(m.units)} {m.unit}</td>
+      <td className="act">
+        <div className="listed-act">
+          <a className="btn btn-small" href="#trade" onClick={openOnClick(m.id)}>Trade<span className="sr"> {m.name}</span></a>
+          <button type="button" className="btn btn-small" onClick={() => (open ? refuse(true) : dialog.set({ kind: 'delist', id: m.id }))}>Remove<span className="sr"> {m.name}</span></button>
+        </div>
+        {refused ? <p className="error" role="alert">Close your open {open === 1 ? 'position' : 'positions'} in {m.name} first, then remove it.</p> : null}
+      </td>
+    </tr>
+  )
+}
+
 export function ListPage() {
+  const markets = useStore(allMarkets, (v) => v).filter((m) => m.listing)
   return (
     <div className="wrap page">
       <div className="head">
         <h1 tabIndex={-1}>List a commodity</h1>
-        <p>Coming soon. Future INKMEX commodity tokens will launch on Ink, the same network as $INKCU.</p>
+        <p>Name it, price it, and trade it with play money right away.</p>
       </div>
       <div className="list-grid">
-        <section className="panel pad" aria-labelledby="l1">
-          <h2 id="l1">What a listing will be</h2>
+        <Launcher />
+        <aside className="panel pad" aria-labelledby="l1">
+          <h2 id="l1">How local listings work</h2>
           <ul className="ticks">
-            <li>One token on Ink for one commodity, with its contract address shown on this site.</li>
-            <li>Name, supply and pool price read from Ink, not typed in by hand.</li>
-            <li>A matching paper contract, if the commodity has a free public price feed.</li>
-            <li>An entry under “Check it yourself” with a link to the explorer for each claim.</li>
+            <li>A listing exists in this browser only. Nobody else can see or trade it.</li>
+            <li>Prices are simulated. Every 3 seconds the price moves up to 0.15% in either direction, at random.</li>
+            <li>No wallet and no fees. Nothing is sent to Ink or any other network, and no token is created.</li>
+            <li>Play money only. Profit and loss count towards your $100,000 paper account.</li>
+            <li>Clearing your browser data deletes your listings. You can keep up to {MAX_LISTINGS}.</li>
           </ul>
-        </section>
-        <section className="panel pad" aria-labelledby="l2">
-          <h2 id="l2">What is not decided</h2>
-          <p>There is no application form, opening date, listing fee or list of commodities yet. This page will change when there is. Until then, treat any offer to sell you an INKMEX listing as false.</p>
-        </section>
-        <section className="panel pad list-first" aria-labelledby="l3">
-          <div><h2 id="l3">The first listing</h2><p>Tokenized Copper ($INKCU) launched on Ink on {INKCU.launchDate}.</p></div>
-          <a className="btn" href="#inkcu">See $INKCU</a>
-        </section>
+          <div className="list-token">
+            <h3>A real token on Ink</h3>
+            <p>Tokenized Copper ($INKCU) launched on Ink on {INKCU.launchDate}. Local listings have no connection to it.</p>
+            <a className="btn" href="#inkcu">See $INKCU</a>
+          </div>
+        </aside>
       </div>
+      <section className="panel" aria-labelledby="l2">
+        <div className="listed-head"><h2 id="l2">Your listed paper commodities</h2></div>
+        {markets.length ? (
+          <table className="data stack listed">
+            <thead><tr><th scope="col">Commodity</th><th scope="col">Price</th><th scope="col">Supply</th><th scope="col">Implied cap</th><th scope="col">Full contract</th><th scope="col"><span className="sr">Actions</span></th></tr></thead>
+            <tbody>{markets.map((m) => <ListedRow key={m.id} m={m} />)}</tbody>
+          </table>
+        ) : <div className="empty"><p className="strong">No listings yet</p><p className="muted">Fill in the form above and choose “Launch paper market”. Your commodity then appears here and on the quote board.</p></div>}
+      </section>
     </div>
   )
 }

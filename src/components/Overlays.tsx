@@ -1,22 +1,22 @@
-import { useId, useState } from 'react'
-import { MARKETS } from '../config/markets'
-import { resetAccount, saved } from '../lib/account'
+import { useEffect, useId, useState } from 'react'
+import { allMarkets, getMarket, type Market, type MarketId } from '../config/markets'
+import { removeListing, resetAccount, saved } from '../lib/account'
 import { signedPct, usd } from '../lib/format'
 import { useStore } from '../lib/store'
 import { dialog, dismiss, selectMarket, setShortcuts, shortcutsOn, toast, toasts } from '../lib/ui'
-import { Icon, MarketPrice, Modal, Signed, StaleNote, Tile, changeOf, useQuote } from './bits'
+import { Icon, MarketPrice, Modal, Signed, SourceNote, Tile, changeOf, useQuote } from './bits'
 import { Menu, useAccount } from './Header'
 import { Manage } from './Positions'
 import { Review } from './Ticket'
 
 const close = () => dialog.set(null)
 
-function Option({ id, m, on, pick }: { id: string; m: (typeof MARKETS)[number]; on: boolean; pick: () => void }) {
+function Option({ id, m, on, pick }: { id: string; m: Market; on: boolean; pick: () => void }) {
   const ch = changeOf(useQuote(m.id))
   return (
     <li id={id} role="option" aria-selected={on} onMouseDown={(e) => e.preventDefault()} onClick={pick}>
       <Tile market={m} /><span className="picker-name"><b>{m.name}</b><small>{m.id}, {m.group}</small></span>
-      <span className="opt-num"><MarketPrice id={m.id} />{ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}</Signed> : null}<StaleNote id={m.id} /></span>
+      <span className="opt-num"><MarketPrice id={m.id} />{ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}</Signed> : null}<SourceNote id={m.id} /></span>
     </li>
   )
 }
@@ -26,7 +26,11 @@ function Search() {
   const [at, move] = useState(0)
   const id = useId()
   const words = text.toLowerCase().trim().split(/\s+/)
-  const hits = MARKETS.filter((m) => words.every((w) => `${m.name} ${m.id} ${m.aliases}`.toLowerCase().includes(w)))
+  const markets = useStore(allMarkets, (v) => v)
+  const hits = markets.filter((m) => words.every((w) => `${m.name} ${m.id} ${m.aliases}`.toLowerCase().includes(w)))
+  useEffect(() => {
+    document.getElementById(`${id}-${at}`)?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }, [at, id])
   const pick = (i: number) => {
     if (!hits[i]) return
     selectMarket(hits[i].id)
@@ -95,6 +99,27 @@ function Reset() {
   )
 }
 
+function Delist({ id }: { id: MarketId }) {
+  const [name] = useState(() => getMarket(id)?.name ?? id)
+  const [error, setError] = useState('')
+  const remove = () => {
+    const r = removeListing(id)
+    if ('error' in r) return setError(r.error)
+    close()
+    toast({ title: `Removed: ${r.name}`, body: 'The market and its price data are deleted from this browser.' })
+  }
+  return (
+    <Modal title={`Remove ${name}?`} onClose={close}>
+      <p>The market and its recorded prices are deleted from this browser. Trades you already closed stay in your history. This cannot be undone.</p>
+      {error ? <p className="error" role="alert">{error}</p> : null}
+      <div className="modal-actions">
+        <button type="button" className="btn" data-autofocus onClick={close}>Keep market</button>
+        <button type="button" className="btn btn-danger" onClick={remove}>Remove market</button>
+      </div>
+    </Modal>
+  )
+}
+
 export function Overlays({ active }: { active: string }) {
   const d = useStore(dialog, (v) => v)
   switch (d?.kind) {
@@ -104,6 +129,7 @@ export function Overlays({ active }: { active: string }) {
     case 'reset': return <Reset />
     case 'menu': return <Menu active={active} />
     case 'manage': return <Manage id={d.id} />
+    case 'delist': return <Delist id={d.id} />
     default: return null
   }
 }

@@ -11,6 +11,8 @@ const hasValue = (s: string) => /[1-9]/.test(s)
 
 export const num = (v: number, decimals = 0) => nf(decimals, decimals).format(v).replace('-', MINUS)
 export const qty = (v: number) => nf(0, 2).format(v)
+/** Commodity amounts: a micro contract can be 0.025 units, so small amounts keep their digits. */
+export const amount = (v: number) => nf(0, 6).format(v)
 export function usd(v: number, decimals = 2) {
   const r = nf(decimals, decimals).format(Math.abs(v))
   return `${v < 0 && hasValue(r) ? MINUS : ''}$${r}`
@@ -24,8 +26,11 @@ export function signedPct(v: number, decimals = 2) {
   const r = nf(decimals, decimals).format(Math.abs(v * 100))
   return `${!hasValue(r) ? '' : v > 0 ? '+' : MINUS}${r}%`
 }
-const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
-export const compactUsd = (v: number) => '$' + compact.format(v)
+const short = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
+export const compact = (v: number) => (v > 0 && v < 1 ? amount(v) : short.format(v))
+export const compactUsd = (v: number) => '$' + short.format(v)
+/** Implied market cap: compact, and still readable far below a dollar or beyond a thousand trillion. */
+export const capUsd = (v: number) => (v < 1 ? tokenUsd(v) : v < 1e15 ? compactUsd(v) : `$${v.toExponential(2).replace('e+', 'e')}`)
 
 /** Token prices far below a cent keep three significant digits. */
 export function tokenUsd(v: number) {

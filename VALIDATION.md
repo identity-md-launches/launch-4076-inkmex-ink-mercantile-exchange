@@ -2,6 +2,65 @@
 
 Worker-side checks of the production export in `dist/`, run on 1 January 2027. They are this build's own results, not an independent certification.
 
+## This version: listings, switching, fallback, catch-up
+
+Run on 1 January 2027 on the export in `dist/`, served over HTTP under `/preview/` and opened in headless Chromium 1248.
+
+### Commands and results
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` | Passed |
+| `npm test` | 50 of 50 passed: 23 existing, 10 for catch-up, 17 for listings and fallback |
+| The catch-up tests on the previous `src/`, with the lines that read the new storage key taken out | 7 of 10 failed, among them the liquidation lost by a reload. One of the 7 only checks the new source field |
+| `npm run build` | Passed |
+| Browser script, controlled feeds | 73 of 73 passed |
+| Horizontal overflow at 320, 360, 390, 768, 1024 and 1440, home and listing page, with a 40-character name, an 8-character ticker and a 12-character unit | None |
+| Design probe `taste@1`, real feeds | 13 of 16, the same three as before: casing, repetition, eyebrows |
+
+The browser script replaces the feeds with controlled ones. It covers:
+
+- **Listing:** empty form, duplicate ticker, preview, launch, toast, "Trade now", reload, tape, board, search, keyboard cycling, long and short at 10x with the liquidation price shown first, closing both, removal refused and then done, storage clean afterwards, history still naming the market, and no request or subscription containing the custom market.
+- **Switching:** strip, board row and tape item, also for the market already selected, at 1440 with and without reduced motion and at 390.
+- **Fallback:** Hyperliquid blocked from the first request, long and short opened and closed on spot prices, the saved source, a custom market traded meanwhile, the return to Hyperliquid, and both services down.
+- **Catch-up:** a liquidation received while history hangs, a reload, a recovered price, and one liquidation in the history.
+- **Two tabs:** a listing and its price shared, and removed in both.
+- **Phone, 360 wide:** launch, trade from the sheet, close.
+
+### Findings, all fixed and rechecked
+
+| Severity | Where | Problem | Fix |
+| --- | --- | --- | --- |
+| High | `src/styles.css`, `.board small` | At 390 wide a long name or unit made the page 31 px too wide | Long words wrap |
+| Medium | `src/styles.css`, `.bar[data-custom]` | Supply and cap showed on narrow screens, the feed did not | All three on their own row |
+| Medium | `src/styles.css`, `.picker` | With "Switch" added, the phone bar wrapped to three lines | The contract's venue is left out on phones |
+| Medium | `src/components/Sections.tsx`, `Launcher` | The toast could cover "Trade now" | The button is scrolled to the middle of the window |
+| Medium | `src/lib/feed.ts`, `stepLocal` | A second tab followed a simulated price up to 3 seconds late | It follows at once |
+| Medium | `src/components/Chart.tsx` | The chart kept its error after Hyperliquid came back | It loads again by itself |
+| Low | `src/components/Board.tsx`, `Row` | A simulated price could lie outside its own 24h range | The current price counts towards the range |
+
+### Better Interface coverage
+
+| Domain | Coverage |
+| --- | --- |
+| Accessibility | Checked: labels, `aria-pressed`, error focus, focus after launch and after choosing a market, reduced motion, target sizes in the probe |
+| Layout | Checked at six widths with the longest allowed values |
+| Writing | Checked from source: errors say what to enter, buttons name their action, sources are named |
+| Typography | Checked in the probe: six sizes, two families, three weights |
+| Colors | Checked: no new color; rendered text contrast passed in the probe |
+| UI | Checked: empty, error, selected, simulated, fallback, offline and confirmation states. Hover and pressed states from source only |
+
+### Limitations of this version
+
+- The strip takes 58 px above the terminal. At the top of the page on a 1280×720 window, the order totals are now reached by scrolling the ticket.
+- A spot price can differ from the perpetual price before it, so the switch itself can reach a stop or liquidation. The FAQ says so.
+- gold-api.com prices are accepted as soon as they are positive, even when its own timestamp is older, for example at weekends.
+- With Hyperliquid blocked, copper and energy have no second source, and charts of built-in markets do not load.
+- Two tabs that write in the same instant can overwrite each other, because `localStorage` has no lock. A position is closed once either way.
+- Not run: Safari, Firefox, a physical phone, a screen reader, text at 200%, layout shift and slow-network timing of this version.
+
+The rest of this file records the earlier version. Where it differs, the section above applies.
+
 ## Scope and assumptions
 
 Reviewed: the home page (terminal, account, quote board, $INKCU, how it works, check it yourself, questions, risks), the leaderboard, the listing page, and every dialog. The export was served over HTTP under `/preview/` and opened in headless Chromium with the real feeds.
@@ -124,7 +183,6 @@ The token's own name field is `` Tokenized Copper` ``, with a stray backtick at 
 ## Limitations
 
 - Not run: Safari or Firefox (a WebKit build was present but could not start, because this machine lacks `libevent-2.1`), a physical phone, a screen reader, and browser-native zoom (a 720-wide window stood in for 200%).
-- A level reached by a live quote during the history check is held in memory. If the page is closed in those seconds, the next visit relies on price history for it.
 - At 1100×768 and 900×600 the hero is taller, so the order totals need a short scroll inside the ticket.
 - The Ink explorer answers automated requests with a bot check, so its links were built from verified addresses but not opened.
 - The repository address was not supplied. The footer offers the source as a download until `site.config.json` has a link.

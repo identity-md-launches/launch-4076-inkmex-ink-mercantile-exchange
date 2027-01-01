@@ -1,8 +1,8 @@
 import { AreaSeries, CandlestickSeries, ColorType, CrosshairMode, LineStyle, createChart, type IChartApi, type IPriceLine, type ISeriesApi, type UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useRef, useState } from 'react'
-import { MARKET } from '../config/markets'
+import { MARKET, isLocal } from '../config/markets'
 import { liquidationPrice, quoteOrder, soundLevels, type Candle } from '../lib/engine'
-import { fetchCandles, quotes, watchCandles, type Interval } from '../lib/feed'
+import { INTERVAL_MS, connection, fetchCandles, quotes, watchCandles, type Interval } from '../lib/feed'
 import { dateTimeUtc, dayUtc, num, signedPct, tone } from '../lib/format'
 import { useStore } from '../lib/store'
 import { RANGES, range, reducedMotion, ticket, toOrder, type Range } from '../lib/ui'
@@ -116,10 +116,15 @@ export default function Chart() {
         : c.addSeries(AreaSeries, { ...common, lineColor: css('--accent-line'), lineWidth: 2, topColor: css('--accent-fade'), bottomColor: 'transparent' })
       series.current = s as ISeriesApi<'Candlestick'>
       data.current = rows
-      ;(s as ISeriesApi<'Candlestick'>).setData(rows.map(point) as never)
-      c.timeScale().applyOptions({ timeVisible: r !== '1Y' && r !== '1M' })
+      // An area needs two points to be seen, so a market's first bar is drawn from its open to its close.
+      const first = mode === 'area' && rows.length === 1 ? [{ ...rows[0], t: rows[0].t - INTERVAL_MS[plan.interval], c: rows[0].o }] : []
+      ;(s as ISeriesApi<'Candlestick'>).setData([...first, ...rows].map(point) as never)
+      // A young local market has few bars. Keep them at a normal width on the right instead of stretching them.
+      const few = isLocal(market.coin) && rows.length < 40
+      c.timeScale().applyOptions({ timeVisible: r !== '1Y' && r !== '1M', fixLeftEdge: !few })
       c.priceScale('right').applyOptions({ autoScale: true })
       c.timeScale().fitContent()
+      if (few) c.timeScale().setVisibleLogicalRange({ from: rows.length - 40, to: rows.length + 2 })
       const px = quotes.get()[market.id]?.price ?? rows.at(-1)!.c
       nowLine.current = s.createPriceLine({ price: px, color: css('--accent-line'), lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, axisLabelColor: css('--accent'), axisLabelTextColor: css('--on-accent'), title: '' })
       const lo = Math.min(...rows.map((k) => k.l))
@@ -169,6 +174,14 @@ export default function Chart() {
       stop()
     }
   }, [market, r, mode, attempt])
+
+  // History that failed because Hyperliquid was away loads by itself once it is back.
+  const conn = useStore(connection, (v) => v)
+  const up = conn === 'stream' || conn === 'polling'
+  useEffect(() => {
+    if (up && state === 'error') setAttempt((n) => n + 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [up])
 
   // The chart pins overlapping axis labels to its edge, which would put an off-view price beside the wrong scale value.
   const drawn = useRef<{ line: IPriceLine; price: number }[]>([])
@@ -249,7 +262,7 @@ export default function Chart() {
         {state === 'error' ? (
           <div className="chart-over" role="alert">
             <p className="strong">Price history did not load</p>
-            <p className="muted">Check your connection, then load it again.</p>
+            <p className="muted">{up || conn === 'connecting' ? 'Check your connection, then load it again.' : 'Hyperliquid cannot be reached. The chart loads when it is back.'}</p>
             <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>Load history again</button>
           </div>
         ) : null}
@@ -266,7 +279,7 @@ export default function Chart() {
           </div>
         ) : null}
       </div>
-      <p className="chart-note">{hidden ? <><span className="chart-far">{hidden.draft ? 'Draft liquidation' : 'Liquidation'} <span className="num">{num(hidden.price, market.decimals)}</span> is outside this view. Choose Levels to show it.</span> </> : null}{PLAN[r].candle} candles from Hyperliquid, {market.coin}. Times in UTC.</p>
+      <p className="chart-note">{hidden ? <><span className="chart-far">{hidden.draft ? 'Draft liquidation' : 'Liquidation'} <span className="num">{num(hidden.price, market.decimals)}</span> is outside this view. Choose Levels to show it.</span> </> : null}{isLocal(market.coin) ? `${PLAN[r].candle} candles. Simulated local paper market, recorded in this browser.` : `${PLAN[r].candle} candles from Hyperliquid, ${market.coin}.`} Times in UTC.</p>
     </div>
   )
 }

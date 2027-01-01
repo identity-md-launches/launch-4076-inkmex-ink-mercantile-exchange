@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import { MARKET, MARKETS, type MarketId } from '../config/markets'
+import { MARKET, allMarkets, type MarketId } from '../config/markets'
 import { account } from '../lib/account'
 import { summarize } from '../lib/engine'
 import { quotes } from '../lib/feed'
 import { ago, num, signedPct, tokenUsd, usd } from '../lib/format'
 import { USD_OLD_MS, ink, usdReadAt } from '../lib/ink'
 import { useStore } from '../lib/store'
-import { dialog, selectMarket, useNow } from '../lib/ui'
-import { Flash, Icon, Mark, MarketPrice, Modal, Signed, StaleNote, changeOf, useLive, useQuote } from './bits'
+import { dialog, openOnClick, useNow } from '../lib/ui'
+import { Flash, Icon, Mark, MarketPrice, Modal, Signed, SourceNote, changeOf, useLive, useQuote } from './bits'
 
 export const NAV = [
   { id: 'trade', label: 'Trade' },
@@ -67,27 +67,28 @@ export function Menu({ active }: { active: string }) {
   )
 }
 
-/** One market on the tape: its 24h change while live, or the time of its price once it is not. */
+/** One market on the tape: its 24h change while live, the time of its price once it is not, and any source but the usual. */
 function TapeItem({ id, copy }: { id: MarketId; copy?: boolean }) {
   const q = useQuote(id)
   const live = useLive(q)
   const ch = changeOf(q)
   return (
-    <a href="#trade" tabIndex={copy ? -1 : undefined} onClick={() => selectMarket(id)}>
+    <a href="#trade" tabIndex={copy ? -1 : undefined} onClick={openOnClick(id)}>
       <span>{MARKET[id].name}</span>
       <MarketPrice id={id} />
-      {live && ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}<span className="sr"> in 24h</span></Signed> : <StaleNote id={id} />}
+      {live && ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}<span className="sr"> in 24h</span></Signed> : null}<SourceNote id={id} />
     </a>
   )
 }
 
 function TapeRow({ copy }: { copy?: boolean }) {
   const s = useStore(ink, (v) => v)
+  const markets = useStore(allMarkets, (v) => v)
   const now = useNow(5000)
   const usdAt = usdReadAt(s)
   return (
     <div className="tape-row" aria-hidden={copy || undefined}>
-      {MARKETS.map((m) => <TapeItem key={m.id} id={m.id} copy={copy} />)}
+      {markets.map((m) => <TapeItem key={m.id} id={m.id} copy={copy} />)}
       <a href="#inkcu" tabIndex={copy ? -1 : undefined}>
         <span>$INKCU</span>
         <span className="num">{s.usd ? tokenUsd(s.usd) : !s.usdTried ? 'Loading' : 'Unavailable'}</span>

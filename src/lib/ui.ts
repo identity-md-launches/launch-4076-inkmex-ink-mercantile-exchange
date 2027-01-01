@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { MARKETS, isMarketId, type Leverage, type MarketId, type SizeId } from '../config/markets'
+import { allMarkets, isMarketId, onDelist, type Leverage, type MarketId, type SizeId } from '../config/markets'
 import type { OrderInput, Side } from './engine'
 import { createStore, readJson, useStore, writeJson } from './store'
 
@@ -17,8 +17,40 @@ export function selectMarket(id: MarketId) {
   writeJson(TICKET_KEY, id)
 }
 export function stepMarket(by: number) {
-  const i = MARKETS.findIndex((m) => m.id === ticket.get().market)
-  selectMarket(MARKETS[(i + by + MARKETS.length) % MARKETS.length].id)
+  const all = allMarkets.get()
+  const i = all.findIndex((m) => m.id === ticket.get().market)
+  selectMarket(all[(i + by + all.length) % all.length].id)
+}
+
+/** Set when a market was chosen on a page without the terminal. App scrolls there once the home page is up. */
+let jump = false
+export const takeJump = () => {
+  const was = jump
+  jump = false
+  return was
+}
+/** Smooth, or instant when reduced motion is preferred. Focus moves along, so the keyboard continues from there. */
+export function scrollToTrade(behavior?: ScrollBehavior) {
+  const el = document.getElementById('trade')
+  el?.scrollIntoView({ behavior: behavior ?? (reducedMotion() ? 'instant' : 'smooth'), block: 'start' })
+  el?.focus({ preventScroll: true })
+}
+/** Shows a market in the terminal, from anywhere, even when it is already the selected one. */
+export function openMarket(id: MarketId) {
+  selectMarket(id)
+  if (!document.getElementById('trade')) {
+    jump = true
+    location.hash = '#trade'
+    return
+  }
+  if (location.hash !== '#trade') history.pushState(null, '', '#trade')
+  scrollToTrade()
+}
+/** For links to #trade. A modified click still opens the link in a new tab. */
+export const openOnClick = (id: MarketId) => (e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; preventDefault: () => void }) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return
+  e.preventDefault()
+  openMarket(id)
 }
 
 export const parseLevel = (s: string) => (s.trim() === '' ? null : Number(s.replace(/[,$\s]/g, '')))
@@ -31,11 +63,19 @@ export const toOrder = (t: Ticket): OrderInput => ({
 
 export type Dialog =
   | { kind: 'search' } | { kind: 'help' } | { kind: 'review' } | { kind: 'reset' } | { kind: 'menu' }
-  | { kind: 'manage'; id: string } | null
+  | { kind: 'manage'; id: string } | { kind: 'delist'; id: MarketId } | null
 export const dialog = createStore<Dialog>(null)
 export const sheet = createStore(false)
 /** Raised when a shortcut or button asks the ticket to check itself and open the review. */
 export const reviewAsked = createStore(0)
+
+// A removed market cannot stay on the terminal, and an order half written for it must not become one for gold.
+onDelist((ids) => {
+  if (!ids.includes(ticket.get().market)) return
+  if (dialog.get()?.kind === 'review') dialog.set(null)
+  sheet.set(false)
+  selectMarket('GC')
+})
 
 export type Range = '1H' | '1D' | '1W' | '1M' | '1Y'
 export const RANGES: Range[] = ['1H', '1D', '1W', '1M', '1Y']

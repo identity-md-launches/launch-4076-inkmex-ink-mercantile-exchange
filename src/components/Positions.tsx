@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { MARKET, sizeName } from '../config/markets'
+import { MARKET, marketOf, sizeName } from '../config/markets'
 import { account, closeAtMarket, livePrice, updateLevels } from '../lib/account'
 import { cappedPnl, checkLevels, liquidationPrice, soundLevels, type CloseReason, type Position, type Trade } from '../lib/engine'
 import { dateTimeUtc, num, plural, signedPct, signedUsd, usd } from '../lib/format'
@@ -45,7 +45,7 @@ function History({ trades }: { trades: Trade[] }) {
         <thead><tr><th scope="col">Market</th><th scope="col">Size</th><th scope="col">Entry</th><th scope="col">Exit</th><th scope="col">Closed</th><th scope="col">How</th><th scope="col">Margin</th><th scope="col">Realized P&amp;L</th></tr></thead>
         <tbody>
           {trades.slice(0, shown).map((t) => {
-            const m = MARKET[t.market]
+            const m = marketOf(t)
             return (
               <tr key={t.id}>
                 <th scope="row"><span className="rowlink"><Tile market={m} /><span><b>{m.name}</b><small>{sideWord(t)}</small></span></span></th>

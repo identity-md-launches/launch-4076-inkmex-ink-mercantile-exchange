@@ -1,4 +1,4 @@
-import { LEVERAGES, MARKET, contractUnits, isMarketId, type Leverage, type MarketId, type SizeId } from '../config/markets'
+import { LEVERAGES, MARKET, contractUnits, isMarketId, isTicker, type Leverage, type MarketId, type SizeId } from '../config/markets'
 
 export const START_BALANCE = 100_000
 export type Side = 'long' | 'short'
@@ -21,6 +21,8 @@ export interface Position extends OrderInput {
   entry: number
   margin: number
   openedAt: number
+  /** How a custom market was described when the position opened, so its history outlives the listing. */
+  listed?: { name: string; unit: string; decimals: number }
 }
 
 export interface Trade extends Omit<Position, 'stop' | 'take'> {
@@ -132,7 +134,8 @@ export function openPosition(a: Account, o: OrderInput, price: number, now: numb
   const first = Object.values(validateOrder(a, o, price))[0]
   if (first) throw new Error(first)
   const q = quoteOrder(o, price)
-  const position: Position = { ...o, id: uid(now), units: q.units, entry: price, margin: q.margin, openedAt: now }
+  const m = MARKET[o.market]
+  const position: Position = { ...o, id: uid(now), units: q.units, entry: price, margin: q.margin, openedAt: now, ...(m.listing ? { listed: { name: m.name, unit: m.unit, decimals: m.decimals } } : {}) }
   return { account: { ...a, positions: [position, ...a.positions] }, position }
 }
 
@@ -221,8 +224,12 @@ const level = (v: unknown) => (finite(v) && v > 0 ? v : null)
 const SIDES: unknown[] = ['long', 'short']
 const SIZE_IDS: unknown[] = ['full', 'mini', 'micro']
 const REASONS: unknown[] = ['manual', 'liquidation', 'stop-loss', 'take-profit']
+const listed = (v: unknown) => {
+  const l = v as Record<string, unknown> | null
+  return !!l && typeof l === 'object' && typeof l.name === 'string' && typeof l.unit === 'string' && Number.isInteger(l.decimals) && (l.decimals as number) >= 0 && (l.decimals as number) <= 6
+}
 const row = (p: Record<string, unknown>) =>
-  !!p && typeof p.id === 'string' && isMarketId(p.market) && SIDES.includes(p.side) && SIZE_IDS.includes(p.size) &&
+  !!p && typeof p.id === 'string' && (p.listed === undefined || listed(p.listed)) && SIDES.includes(p.side) && SIZE_IDS.includes(p.size) &&
   (LEVERAGES as readonly unknown[]).includes(p.leverage) && finite(p.contracts) && p.contracts >= 1 && finite(p.units) && p.units > 0 &&
   finite(p.entry) && p.entry > 0 && finite(p.margin) && p.margin >= 0 && finite(p.openedAt)
 
@@ -236,8 +243,8 @@ export function parseAccount(raw: unknown): Account | null {
     name: typeof a.name === 'string' ? cleanName(a.name) : '',
     startedAt: a.startedAt,
     balance: Math.max(0, a.balance),
-    positions: a.positions.filter(row).map((p) => ({ ...p, stop: level(p.stop), take: level(p.take) }) as Position),
-    trades: a.trades.filter((t) => row(t) && finite(t.exit) && finite(t.pnl) && finite(t.closedAt) && REASONS.includes(t.reason)) as Trade[],
+    positions: a.positions.filter((p) => row(p) && isMarketId(p.market)).map((p) => ({ ...p, stop: level(p.stop), take: level(p.take) }) as Position),
+    trades: a.trades.filter((t) => row(t) && (isMarketId(t.market) || (isTicker(t.market) && t.listed !== undefined)) && finite(t.exit) && finite(t.pnl) && finite(t.closedAt) && REASONS.includes(t.reason)) as Trade[],
     competition: c && finite(c.week) && finite(c.joinedAt) && finite(c.startEquity) && c.startEquity > 0 ? { week: c.week, joinedAt: c.joinedAt, startEquity: c.startEquity } : null,
   }
 }

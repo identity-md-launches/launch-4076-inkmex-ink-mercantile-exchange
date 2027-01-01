@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { LEVERAGES, MARKET, SIZES, contractUnits, sizeName, type Market } from '../config/markets'
 import { livePrice, placeOrder } from '../lib/account'
 import { contractsFor, pnlAt, quoteOrder, soundLevels, validateOrder, type OrderErrors, type OrderInput, type Side } from '../lib/engine'
-import { num, plural, qty, signedPct, signedUsd, usd } from '../lib/format'
+import { amount, num, plural, signedPct, signedUsd, usd } from '../lib/format'
 import { useStore } from '../lib/store'
 import { dialog, patchTicket, reviewAsked, sheet, ticket, toOrder, toast } from '../lib/ui'
 import { Flash, Freshness, Icon, Modal, Segmented, Signed, useLive, useQuote } from './bits'
@@ -130,7 +130,7 @@ export function Ticket() {
             { value: 'short', label: <><Icon name="down" />Short</> },
           ]} />
           <Segmented legend="Leverage" name="lev" value={t.leverage} onChange={(leverage) => patchTicket({ leverage })} options={LEVERAGES.map((l) => ({ value: l, label: `${l}x` }))} />
-          <Segmented legend={`Contract size, ${m.unit}`} name="size" value={t.size} onChange={(size) => patchTicket({ size, contracts: '1' })} options={SIZES.map((s) => ({ value: s.id, label: s.name, hint: qty(contractUnits(m, s.id)) }))} />
+          <Segmented legend={`Contract size, ${m.unit}`} name="size" value={t.size} onChange={(size) => patchTicket({ size, contracts: '1' })} options={SIZES.map((s) => ({ value: s.id, label: s.name, hint: amount(contractUnits(m, s.id)) }))} />
           <div className="field">
             <div className="label-row"><label className="label" htmlFor={id + 'n'}>Contracts</label><span>Free balance <span className="num">{usd(sum.free)}</span></span></div>
             <div className="amount">
@@ -146,6 +146,7 @@ export function Ticket() {
                 })}
               </div>
             </div>
+            {price && maxFor(1) < 1 ? <p className="hint" role="status">One {sizeName(t.size).toLowerCase()} contract needs more margin than your free balance. Switch to Mini or Micro, or raise leverage.</p> : null}
             {errors.contracts ? <p className="error" id={id + 'ne'} role="alert">{errors.contracts}</p> : null}
           </div>
           <div>
@@ -190,7 +191,7 @@ export function Review() {
   const away = quote?.liq ? Math.abs(quote.liq / quote.entry - 1) : null
   return (
     <Modal title={`Review ${t.side} order`} onClose={close} className="modal-review">
-      <p className="review-what">{t.side === 'long' ? 'Long' : 'Short'} {plural(order.contracts, `${sizeName(t.size).toLowerCase()} contract`)} of {m.name}, {quote ? `${qty(quote.units)} ${m.unit}` : ''}, at {t.leverage}x</p>
+      <p className="review-what">{t.side === 'long' ? 'Long' : 'Short'} {plural(order.contracts, `${sizeName(t.size).toLowerCase()} contract`)} of {m.name}, {quote ? `${amount(quote.units)} ${m.unit}` : ''}, at {t.leverage}x</p>
       <div className="review-liq">
         <span>Liquidation price</span>
         <strong className="num">{quote?.liq ? num(quote.liq, m.decimals) : 'None'}</strong>
@@ -207,7 +208,7 @@ export function Review() {
           {order.stop !== null || order.take !== null ? <Ladder market={m} side={t.side} entry={quote.entry} units={quote.units} margin={quote.margin} liq={quote.liq} {...soundLevels(t.side, quote.entry, quote.liq, order.stop, order.take)} /> : null}
         </>
       ) : null}
-      <p className="muted small">Fills at the live mid-market price when you confirm. No fee, no spread, play money.</p>
+      <p className="muted small">{q?.source === 'local' ? 'Fills at the simulated local price when you confirm.' : q?.source === 'spot' ? 'Hyperliquid is out of reach, so this fills at the gold-api.com spot price when you confirm.' : 'Fills at the live mid-market price when you confirm.'} No fee, no spread, play money.</p>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {!live ? <p className="notice">Waiting for a live price.</p> : null}
       <div className="modal-actions">

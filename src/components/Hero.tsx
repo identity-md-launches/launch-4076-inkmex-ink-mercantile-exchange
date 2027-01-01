@@ -2,13 +2,13 @@ import { MARKET, type MarketId } from '../config/markets'
 import { ago, compactUsd, num, tokenUsd } from '../lib/format'
 import { ink } from '../lib/ink'
 import { useStore } from '../lib/store'
-import { selectMarket, useNow } from '../lib/ui'
+import { openOnClick, useNow } from '../lib/ui'
 import { MarketPrice, PriceLine, Skeleton } from './bits'
 
 function LiveCell({ id }: { id: MarketId }) {
   return (
     <li>
-      <a href="#trade" onClick={() => selectMarket(id)}>
+      <a href="#trade" onClick={openOnClick(id)}>
         <span className="live-name">{MARKET[id].name}</span>
         <MarketPrice id={id} className="live-num" />
         <span className="live-sub"><PriceLine id={id} /></span>

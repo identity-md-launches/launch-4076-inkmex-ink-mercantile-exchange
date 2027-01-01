@@ -9,7 +9,7 @@ import { Positions } from './components/Positions'
 import { Faq, Footer, How, ListPage, Risks } from './components/Sections'
 import { NARROW, Terminal } from './components/Terminal'
 import { useStore } from './lib/store'
-import { RANGES, dialog, patchTicket, range, reviewAsked, sheet, shortcutsOn, stepMarket, ticket } from './lib/ui'
+import { RANGES, dialog, patchTicket, range, reviewAsked, scrollToTrade, sheet, shortcutsOn, stepMarket, takeJump, ticket } from './lib/ui'
 
 type Page = 'home' | 'leaderboard' | 'list'
 function readHash() {
@@ -92,7 +92,8 @@ export function App() {
     const initial = first.current
     first.current = false
     if (page === 'home') {
-      if (route.anchor && route.anchor !== 'trade') document.getElementById(route.anchor)?.scrollIntoView({ behavior: 'instant' })
+      if (takeJump()) scrollToTrade('instant')
+      else if (route.anchor && route.anchor !== 'trade') document.getElementById(route.anchor)?.scrollIntoView({ behavior: 'instant' })
       else if (!initial) scrollTo({ top: 0, behavior: 'instant' })
     } else {
       scrollTo({ top: 0, behavior: 'instant' })
