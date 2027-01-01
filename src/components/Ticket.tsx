@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { LEVERAGES, MARKET, SIZES, contractUnits, sizeName, type Market } from '../config/markets'
 import { livePrice, placeOrder } from '../lib/account'
-import { contractsFor, pnlAt, quoteOrder, validateOrder, type OrderErrors, type OrderInput, type Side } from '../lib/engine'
+import { contractsFor, pnlAt, quoteOrder, soundLevels, validateOrder, type OrderErrors, type OrderInput, type Side } from '../lib/engine'
 import { num, plural, qty, signedPct, signedUsd, usd } from '../lib/format'
 import { useStore } from '../lib/store'
 import { dialog, patchTicket, reviewAsked, sheet, ticket, toOrder, toast } from '../lib/ui'
@@ -12,15 +12,20 @@ export const opened = { id: '' }
 
 interface LadderProps { market: Market; side: Side; entry: number; units: number; margin: number; liq: number | null; stop: number | null; take: number | null; entryLabel?: string; of?: string }
 
-/** Every level of one order, highest price first. Derived from the order, not from an order book. */
+/**
+ * Every level of one order, highest price first. Derived from the order, not from an order book.
+ * All four rows are always there, so writing a level never moves the page. Pass NaN for a level that is not valid.
+ */
 export function Ladder({ market, side, entry, units, margin, liq, stop, take, entryLabel = 'Entry, market price', of = 'order' }: LadderProps) {
   const at = (p: number) => Math.max(-margin, pnlAt({ side, entry, units }, p))
+  // `slot` is where a row without a price sits.
+  const dir = side === 'long' ? 1 : -1
   const rows = [
-    { key: 'take', label: 'Take-profit', price: take },
-    { key: 'entry', label: entryLabel, price: entry },
-    { key: 'stop', label: 'Stop-loss', price: stop },
-    { key: 'liq', label: 'Liquidation', price: liq },
-  ].filter((r): r is { key: string; label: string; price: number } => r.price !== null && Number.isFinite(r.price) && r.price > 0).sort((a, b) => b.price - a.price)
+    { key: 'take', label: 'Take-profit', price: take, slot: dir * Infinity },
+    { key: 'entry', label: entryLabel, price: entry, slot: entry },
+    { key: 'stop', label: 'Stop-loss', price: stop, slot: entry * (1 - dir * 1e-9) },
+    { key: 'liq', label: 'Liquidation', price: liq, slot: 0 },
+  ].map((r) => ({ ...r, set: r.price !== null && r.price > 0 && Number.isFinite(r.price) ? r.price : null })).sort((a, b) => (b.set ?? b.slot) - (a.set ?? a.slot))
   return (
     <table className="ladder">
       <caption>Price ladder from this {of}</caption>
@@ -29,11 +34,11 @@ export function Ladder({ market, side, entry, units, margin, liq, stop, take, en
         {rows.map((r) => (
           <tr key={r.key} data-level={r.key}>
             <th scope="row">{r.label}</th>
-            <td className="num">{num(r.price, market.decimals)}</td>
-            <td className="num">{r.key === 'entry' ? <span className="muted">{usd(0)}</span> : <Signed value={at(r.price)}>{signedUsd(at(r.price))}</Signed>}</td>
+            {r.set === null
+              ? <><td className={r.key === 'liq' ? 'num' : 'num muted'}>{r.price === null ? 'None' : 'Not valid'}</td><td className="muted">{r.key === 'liq' ? '1x long' : ''}</td></>
+              : <><td className="num">{num(r.set, market.decimals)}</td><td className="num">{r.key === 'entry' ? <span className="muted">{usd(0)}</span> : <Signed value={at(r.set)}>{signedUsd(at(r.set))}</Signed>}</td></>}
           </tr>
         ))}
-        {liq === null ? <tr data-level="liq"><th scope="row">Liquidation</th><td className="num">None</td><td className="muted">1x long</td></tr> : null}
       </tbody>
     </table>
   )
@@ -92,7 +97,7 @@ export function Ticket() {
       <Segmented legend="Leverage" name="lev" value={t.leverage} onChange={(leverage) => patchTicket({ leverage })} options={LEVERAGES.map((l) => ({ value: l, label: `${l}x` }))} />
       <Segmented legend={`Contract size, ${m.unit}`} name="size" value={t.size} onChange={(size) => patchTicket({ size, contracts: '1' })} options={SIZES.map((s) => ({ value: s.id, label: s.name, hint: qty(contractUnits(m, s.id)) }))} />
       <div className="field">
-        <label className="label" htmlFor={id + 'n'}>Contracts</label>
+        <div className="label-row"><label className="label" htmlFor={id + 'n'}>Contracts</label><span>Free balance <span className="num">{usd(sum.free)}</span></span></div>
         <div className="amount">
           <div className="stepper">
             <button type="button" aria-label="One contract less" disabled={n <= 1} onClick={() => step(-1)}><Icon name="minus" /></button>
@@ -116,9 +121,8 @@ export function Ticket() {
       <dl className="sums">
         <div><dt>Notional value</dt><dd className="num">{quote ? usd(quote.notional) : 'Unavailable'}</dd></div>
         <div><dt>Margin needed</dt><dd className="num">{quote ? usd(quote.margin) : 'Unavailable'}</dd></div>
-        <div><dt>Free balance</dt><dd className="num">{usd(sum.free)}</dd></div>
       </dl>
-      {quote && price ? <Ladder market={m} side={t.side} entry={price} units={quote.units} margin={quote.margin} liq={quote.liq} stop={order.stop} take={order.take} /> : <div className="ladder-wait">{'Waiting for a price'}</div>}
+      {quote && price ? <Ladder market={m} side={t.side} entry={price} units={quote.units} margin={quote.margin} liq={quote.liq} {...soundLevels(t.side, price, quote.liq, order.stop, order.take)} /> : <div className="ladder-wait">{'Waiting for a price'}</div>}
       <div className="ticket-end">
         {!live && q && !errors.form ? <p className="notice">Prices are not live, so new orders are paused. They open again when the feed reconnects.</p> : null}
         {errors.form ? <p className="error" role="alert">{errors.form}</p> : null}
@@ -163,7 +167,7 @@ export function Review() {
             <div><dt>Margin</dt><dd className="num">{usd(quote.margin)}</dd></div>
             <div><dt>Each 1% move</dt><dd className="num">{usd(quote.notional / 100)} <span className="muted">({signedPct(t.leverage / 100, 0).replace('+', '±')} of margin)</span></dd></div>
           </dl>
-          {order.stop !== null || order.take !== null ? <Ladder market={m} side={t.side} entry={quote.entry} units={quote.units} margin={quote.margin} liq={quote.liq} stop={order.stop} take={order.take} /> : null}
+          {order.stop !== null || order.take !== null ? <Ladder market={m} side={t.side} entry={quote.entry} units={quote.units} margin={quote.margin} liq={quote.liq} {...soundLevels(t.side, quote.entry, quote.liq, order.stop, order.take)} /> : null}
         </>
       ) : null}
       <p className="muted small">Fills at the live mid-market price when you confirm. No fee, no spread, play money.</p>

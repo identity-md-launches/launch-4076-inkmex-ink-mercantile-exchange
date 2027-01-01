@@ -68,12 +68,17 @@ Breakpoints are in `rem`, so they also respond to a larger browser font size:
 | Below | What changes |
 | --- | --- |
 | 1240 px | The order book moves under the chart as two columns of five levels. Live numbers wrap to two rows. |
-| 1080 px | The nav becomes a menu sheet. `.data.stack` tables become cards with labeled values. |
+| 1080 px | The nav becomes a menu sheet. The board's Feed column is hidden, so an old price carries its time in its own cell. `.data.stack` tables become cards with labeled values. |
 | 860 px | One column. Controls grow to 44 px. The ticket becomes a bottom sheet opened by the sticky "Go short / Go long" dock, which stays while the terminal is on screen. |
 | 600 px | Board and leaderboard drop secondary columns; the 24h change moves under the price. |
-| 380 px | The chart toolbar wraps and sparklines are hidden. |
+| 390 px | Sparklines are hidden. |
+| 380 px | The chart toolbar wraps to two rows. |
 
-The page never scrolls sideways. Checked in a browser at 320, 390, 768, 1024 and 1440.
+Beside the chart, the ticket's submit row (`.ticket-side .ticket-end`) sticks to the bottom of the window, so the order can be placed from any laptop height. The whole ticket fits a 900 px tall window without covering a row. The phone sheet does the same. The chart bar, chart note and ladder reserve their full height, so loading or typing a level moves nothing.
+
+On touch screens (`hover: none`) the menu does not offer keyboard shortcuts.
+
+The page never scrolls sideways. Checked in Chromium at 320, 360, 390, 768, 1024 and 1440, with the price feed up and down.
 
 ## Elevation & Depth
 
@@ -96,20 +101,24 @@ State changes take 150 to 250 ms with `--ease`. Changed prices tint for 250 ms (
 | `Modal` | `bits.tsx` | Native modal dialog: focus trap, Esc, backdrop close, focus returns to the opener. Mark the first focus with `data-autofocus`. |
 | `Tile` | `bits.tsx` | Commodity mark. `large` adds the atomic number. |
 | `MarketPrice`, `Flash`, `Signed` | `bits.tsx` | Price with skeleton and "Unavailable" states; change tint; gain or loss color with a sign. |
-| `Freshness`, `InkAge` | `bits.tsx`, `Hero.tsx` | "Live", "Last price 1 Jan, 01:36 UTC", "read from Ink just now". |
+| `Freshness`, `InkAge` | `bits.tsx`, `Hero.tsx` | "Live", "Last price 1 Jan, 01:36 UTC", "read from Ink just now". Give `InkAge` the older time when a figure has two sources. |
+| `PriceLine` | `bits.tsx` | One line under a main price: 24h change and "Live", or "Last 1 Jan, 01:36 UTC" once the price is old. |
+| `StaleNote` | `bits.tsx` | `Freshness` that appears only while a price is old. For lists: board on narrow screens, market search. |
+| `TapeTime` | `Header.tsx` | First item of the tape while any price is old: "Last prices" or, if only some are, "Oldest price", with the time. |
 | `CopyButton`, `Out` | `bits.tsx` | Copy with confirmation; external link with a new-tab note. |
-| `Ladder` | `Ticket.tsx` | Levels of one order or position, highest price first, with P&L at each. Always captioned as derived. |
+| `Ladder` | `Ticket.tsx` | Levels of one order or position, highest price first, with P&L at each. Always four rows: an empty level reads "None", a rejected one "Not valid". Run levels through `soundLevels` first. Always captioned as derived. |
 | Tables | `.data` in `styles.css` | First column left, the rest right. Add `.stack` and `data-label` for cards on narrow screens. |
 | Empty, error, notice | `.empty`, `.error`, `.notice` | Say what this is and what to do next. |
 | Toasts | `Overlays.tsx` | Bottom left, or under the header on phones. Liquidations and triggered stops stay until dismissed. |
-| Chart | `Chart.tsx` | TradingView Lightweight Charts, loaded on demand, colored from the tokens. |
+| Chart | `Chart.tsx` | TradingView Lightweight Charts, loaded on demand, colored from the tokens. Every level line is named on the axis, drafts as "Draft stop" and so on; a line outside the view has no label. If liquidation is outside the view, the note below says its price and points to Levels. |
+| Step diagrams | `DIAGRAMS` in `Sections.tsx` | 208 × 104 drawings shown at natural size, with real 12 px labels (`.d-label`, `.d-on` for the main one). No prices in them. |
 
 Focus is a 2 px `--accent-text` ring with a 2 px offset, on `:focus-visible` only.
 
 ## Do's and Don'ts
 
 - Do start a new page with `.wrap.page`, then `.head` with an `h1 tabIndex={-1}`, then `.panel.pad` blocks. Add its hash to `readHash` and `TITLES` in `App.tsx`, and to `NAV` in `Header.tsx`.
-- Do show a price through `MarketPrice` with `Freshness` beside it.
+- Do show a price through `MarketPrice` with `Freshness`, `PriceLine` or `StaleNote` beside it, at every width.
 - Do keep one `.btn-primary` per view.
 - Don't use green or red for buttons, warnings or decoration.
 - Don't add a seventh type size or a second accent color.

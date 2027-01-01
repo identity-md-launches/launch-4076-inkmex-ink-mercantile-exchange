@@ -107,6 +107,12 @@ export function checkLevels(side: Side, price: number, liq: number | null, stop:
   return e
 }
 
+/** Levels safe to draw or price: one that `checkLevels` rejects becomes NaN, so it is never shown as a gain. */
+export function soundLevels(side: Side, price: number, liq: number | null, stop: number | null, take: number | null) {
+  const e = checkLevels(side, price, liq, stop, take)
+  return { stop: e.stop ? NaN : stop, take: e.take ? NaN : take }
+}
+
 export function validateOrder(a: Account, o: OrderInput, price: number): OrderErrors {
   if (!(price > 0) || !Number.isFinite(price)) return { form: 'There is no live price for this market. Try again when the feed reconnects.' }
   const e: OrderErrors = {}

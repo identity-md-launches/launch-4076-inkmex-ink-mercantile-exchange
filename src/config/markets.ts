@@ -15,7 +15,7 @@ export interface Market {
   /** Units in one full-size contract. */
   units: number
   decimals: number
-  /** gold-api.com symbol used as a second opinion. Never used to fill orders. */
+  /** gold-api.com symbol used as a second opinion. Never used to fill orders. Copper has none: its spot quote is about 10% away from the futures. */
   spot?: string
   aliases: string
 }
@@ -23,7 +23,7 @@ export interface Market {
 export const MARKETS: Market[] = [
   { id: 'GC', name: 'Gold', tile: 'Au', atomic: 79, group: 'Metals', venue: 'COMEX', coin: 'xyz:GOLD', unit: 'oz', units: 100, decimals: 2, spot: 'XAU', aliases: 'gold xau au metal' },
   { id: 'SI', name: 'Silver', tile: 'Ag', atomic: 47, group: 'Metals', venue: 'COMEX', coin: 'xyz:SILVER', unit: 'oz', units: 5000, decimals: 3, spot: 'XAG', aliases: 'silver xag ag metal' },
-  { id: 'HG', name: 'Copper', tile: 'Cu', atomic: 29, group: 'Metals', venue: 'COMEX', coin: 'xyz:COPPER', unit: 'lb', units: 25000, decimals: 4, spot: 'HG', aliases: 'copper xcu cu metal' },
+  { id: 'HG', name: 'Copper', tile: 'Cu', atomic: 29, group: 'Metals', venue: 'COMEX', coin: 'xyz:COPPER', unit: 'lb', units: 25000, decimals: 4, aliases: 'copper xcu cu metal' },
   { id: 'PL', name: 'Platinum', tile: 'Pt', atomic: 78, group: 'Metals', venue: 'NYMEX', coin: 'xyz:PLATINUM', unit: 'oz', units: 50, decimals: 2, spot: 'XPT', aliases: 'platinum xpt pt metal' },
   { id: 'PA', name: 'Palladium', tile: 'Pd', atomic: 46, group: 'Metals', venue: 'NYMEX', coin: 'xyz:PALLADIUM', unit: 'oz', units: 100, decimals: 2, spot: 'XPD', aliases: 'palladium xpd pd metal' },
   { id: 'CL', name: 'WTI crude', tile: 'CL', group: 'Energy', venue: 'NYMEX', coin: 'xyz:CL', unit: 'bbl', units: 1000, decimals: 3, aliases: 'wti crude oil west texas light sweet energy' },

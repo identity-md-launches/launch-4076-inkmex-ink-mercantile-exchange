@@ -1,10 +1,10 @@
 import { Suspense, lazy, useEffect } from 'react'
 import { MARKET } from '../config/markets'
 import { book, connection, fetchSpot, spot, watchBook } from '../lib/feed'
-import { compactUsd, num, qty, signedPct, timeUtc } from '../lib/format'
+import { compactUsd, num, qty, timeUtc } from '../lib/format'
 import { useStore } from '../lib/store'
 import { dialog, patchTicket, sheet, ticket, useMedia, useNow } from '../lib/ui'
-import { ChartSkeleton, Freshness, Icon, MarketPrice, Modal, Signed, Skeleton, Tile, changeOf, useQuote } from './bits'
+import { ChartSkeleton, Freshness, Icon, MarketPrice, Modal, PriceLine, Skeleton, Tile, useQuote } from './bits'
 import { Ticket } from './Ticket'
 
 const Chart = lazy(() => import('./Chart'))
@@ -12,7 +12,6 @@ const Chart = lazy(() => import('./Chart'))
 function Toolbar() {
   const m = MARKET[useStore(ticket, (t) => t.market)]
   const q = useQuote(m.id)
-  const ch = changeOf(q)
   const s = useStore(spot, (v) => v[m.id])
   const now = useNow()
   useEffect(() => {
@@ -30,7 +29,7 @@ function Toolbar() {
       </button>
       <div className="bar-price">
         <MarketPrice id={m.id} className="bar-num" />
-        <span className="bar-sub">{ch ? <Signed value={ch.pct}>{signedPct(ch.pct)} <span className="bar-24">24h</span></Signed> : null}<Freshness id={m.id} /></span>
+        <span className="bar-sub"><PriceLine id={m.id} /></span>
       </div>
       <dl className="bar-stats">
         <div><dt>Index price</dt><dd className="num">{q?.oracle ? num(q.oracle, m.decimals) : 'Unavailable'}</dd></div>

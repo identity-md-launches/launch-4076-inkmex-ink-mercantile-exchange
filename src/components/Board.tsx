@@ -4,7 +4,7 @@ import type { Candle } from '../lib/engine'
 import { fetchCandles } from '../lib/feed'
 import { compactUsd, num, qty, signedPct } from '../lib/format'
 import { selectMarket } from '../lib/ui'
-import { Freshness, MarketPrice, Signed, Skeleton, Tile, changeOf, useQuote } from './bits'
+import { Freshness, MarketPrice, Signed, Skeleton, StaleNote, Tile, changeOf, useQuote } from './bits'
 
 /** 24 hours of real hourly closes. */
 function Spark({ rows }: { rows: Candle[] | null | undefined }) {
@@ -28,7 +28,7 @@ function Row({ m, rows }: { m: Market; rows: Candle[] | null | undefined }) {
           <span><b>{m.name}</b><small>{m.id}, $ per {m.unit}</small></span>
         </a>
       </th>
-      <td className="board-last"><MarketPrice id={m.id} /><small className="only-small">{ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}</Signed> : null}</small></td>
+      <td className="board-last"><MarketPrice id={m.id} /><small className="only-small">{ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}</Signed> : null}</small><StaleNote id={m.id} className="board-time" /></td>
       <td className="hide-s">{ch ? <Signed value={ch.abs}>{ch.abs > 0 ? '+' : ''}{num(ch.abs, m.decimals)}</Signed> : <Skeleton w="6ch" />}</td>
       <td className="hide-s">{ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}</Signed> : <Skeleton w="6ch" />}</td>
       <td className="num hide-m">{rows === undefined ? <Skeleton w="14ch" /> : rows?.length ? `${num(Math.min(...rows.map((r) => r.l)), m.decimals)} to ${num(Math.max(...rows.map((r) => r.h)), m.decimals)}` : 'Unavailable'}</td>

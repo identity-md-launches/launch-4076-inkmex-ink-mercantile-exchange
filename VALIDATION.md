@@ -17,17 +17,20 @@ Choices made where the brief left room:
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` | Passed |
-| `npm test` | 19 of 19 passed |
+| `npm test` | 20 of 20 passed |
 | `npm run build` | Passed. `dist/` is about 0.8 MB |
-| Interaction script, live feeds | 39 of 39 passed, no console or page errors |
-| Horizontal overflow at 320, 390, 768, 1024, 1440 | None |
-| Text at 200% (browser font size 32 px, 640 wide) | No overflow |
-| Layout shift on load | 0.009 at 1440, 0.004 at 390 |
+| Interaction script, this revision | 38 of 38 passed |
+| Horizontal overflow at 320, 360, 390, 768, 1024, 1440, feed up and feed down | None |
+| Text at 200% (browser font size 32 px, 640, 720 and 1440 wide), feed up and feed down | No overflow. The previous export overflowed at 640 with the feed down |
+| Layout shift on load, first visit | 0.005 at 1440, 0.005 at 390, 0.016 at 360 |
+| Layout shift on load, returning with five-hour-old prices | 0.013 at 1440, 0.012 at 390, 0.023 at 360 (before this revision: 0.022, 0.073, 0.052) |
 | Reduced motion | No running animations |
-| 390 wide, 1.6 Mbps, 150 ms latency, 4x CPU slowdown | First paint 0.95 s, live prices about 4.6 s (uncompressed test server) |
+| 390 wide, 1.6 Mbps, 150 ms latency, 4x CPU slowdown | First round only, not repeated: first paint 0.95 s, live prices about 4.6 s |
 | Design probe `taste@1` | 13 of 16 |
 
-The interaction script covered: search, market stepping, direction, leverage and size from the keyboard; no shortcuts while typing; a rejected stop-loss with focus moved to it; review, cancel and confirm; margin and balance figures; crosshair tooltip; partial and full close; trade history; reload; joining the week; the result card and link, opened in a second browser profile; a bad link; reset; section highlighting; the phone ticket sheet; a live liquidation; a stop-loss applied from history after time away; cached prices with their time; refused orders while prices are old; and the state with no prices at all.
+This revision's script covered: search and market stepping by keyboard, direction, leverage and size keys, no shortcuts while typing, a level that is not valid, review, cancel and confirm, the liquidation note and Levels, free balance, reload, partial and full close, history, reset, the help panel, the leaderboard and listing pages, orders refused while prices are old, and the state with no prices at all.
+
+The first round's longer script (39 of 39 then, not repeated in full) also covered: search, market stepping, direction, leverage and size from the keyboard; no shortcuts while typing; a rejected stop-loss with focus moved to it; review, cancel and confirm; margin and balance figures; crosshair tooltip; partial and full close; trade history; reload; joining the week; the result card and link, opened in a second browser profile; a bad link; reset; section highlighting; the phone ticket sheet; a live liquidation; a stop-loss applied from history after time away; cached prices with their time; refused orders while prices are old; and the state with no prices at all.
 
 ### Probe checks that did not pass
 
@@ -37,12 +40,37 @@ The interaction script covered: search, market stepping, direction, leverage and
 | repetition | The brief asks for a scrolling ticker tape. It pauses on hover, on focus and with a button, and is still under reduced motion. |
 | eyebrows | False positive: it reads ticker prices and percentage changes as labels above the headline and the next number. |
 
+## Revision after independent review
+
+Each report was reproduced on the previous export in Chromium before anything changed, then measured again on the new one.
+
+| Report | Before | After |
+| --- | --- | --- |
+| Feed down on phones | Price at 358 to 457 in a panel ending at 374; page 386 wide at 360 and 320 | Price whole and inside the panel, no sideways scroll at any tested width |
+| Old prices without a time | 8 of 8 board rows below 1080, search and tape | Time on every board row, every search result and the start of the tape |
+| $INKCU age | "just now" over a 6-minute-old dollar price | "read from Ink 6 min ago" in the hero, and the same age on the value cell and tape |
+| Review button on laptops | y 837 to 877, and 52 px lower after typing levels | Inside the window at 1366×768, 1280×720, 1440×900 and 1100×768; typing levels moves nothing |
+| Chart lines | Drafts unnamed, liquidation out of view without a word | Drafts named, and a note gives the liquidation price and points to Levels |
+| Copper spot check | 5.4147 beside 6.0520 | Removed for copper only |
+| How it works diagrams | Gray bars | Labeled |
+| Stop-loss on the wrong side | Shown as +$3,578.20 in green | "Not valid", in the ticket, review and manage dialogs; not drawn on the chart |
+| Percentages without a period | "+7.92% Live" | "+7.92% 24h Live"; the tape says "in 24h" to screen readers |
+| Keyboard hints on phones | Menu button and step 1 | Button hidden on touch screens, sentence rewritten |
+| Chart buttons on phones | 36 px tall | 44 px tall, still 34 to 58 px wide |
+
+Also fixed: the search dialog scrolled sideways by 6 px at 360 (`src/styles.css`, `.modal-in`), and the account notice about old prices now gives their time.
+
+Two side effects of these fixes were found and repaired:
+
+- `src/components/bits.tsx`, `PriceLine`: with both the 24h change and a full timestamp, the hero was two lines taller until the feed connected, and layout shift at 390 rose to 0.148. An old price now shows its time in place of the change, on one line.
+- `src/styles.css`, `.ticket`: the sticky button covered the Stop-loss row at 1440×900 and the probe's layout check failed. Free balance moved beside the Contracts label and gaps went from 11 to 8 px, so the whole ticket fits. On shorter windows the button still covers the ladder until you scroll.
+
 ## Better Interface review
 
 | Domain | Coverage |
 | --- | --- |
 | Accessibility | Checked: native controls, labels, focus order of the first 48 stops, visible rings, focus return, live regions, target sizes, reduced motion, text at 200% |
-| Layout | Checked at five widths, with long and missing values |
+| Layout | Checked at five widths, with long, missing and old values |
 | Writing | Checked from source: labels match actions, errors say what to do |
 | Typography | Checked: six sizes, two families, three weights, tabular figures |
 | Colors | Checked: token pairs computed (see `DESIGN.md`), rendered text contrast passed in the probe |
@@ -70,7 +98,7 @@ The token's own name field is `` Tokenized Copper` ``, with a stray backtick at 
 
 ## Limitations
 
-- Not run: Safari or Firefox, a physical phone, a screen reader, and browser-native zoom (a 720-wide window stood in for 200%).
+- Not run: Safari or Firefox (a WebKit build was present but could not start, because this machine lacks `libevent-2.1`), a physical phone, a screen reader, and browser-native zoom (a 720-wide window stood in for 200%).
 - The Ink explorer answers automated requests with a bot check, so its links were built from verified addresses but not opened.
 - The repository address was not supplied. The footer offers the source as a download until `site.config.json` has a link.
 - `og:image` is relative, because the final address is not known.

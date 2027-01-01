@@ -1,7 +1,7 @@
 import { MARKET } from '../config/markets'
 import { DEXSCREENER, EXPLORER, INKCU, PROOFS, proofUrl } from '../config/site'
 import { ago, compactUsd, num, shortHex, tokenUsd } from '../lib/format'
-import { ink } from '../lib/ink'
+import { USD_OLD_MS, ink } from '../lib/ink'
 import { useStore } from '../lib/store'
 import { selectMarket, useNow } from '../lib/ui'
 import { CopyButton, Out, Skeleton, Tile } from './bits'
@@ -45,7 +45,7 @@ export function Inkcu() {
           </dl>
           <p className="small muted">
             <InkAge sentence />
-            {s.usdFrom ? ` ${PRICE_NOTE[s.usdFrom]}${now - s.usdAt > 180_000 ? ` Checked ${ago(s.usdAt, now)}.` : ''}` : ''}
+            {s.usdFrom ? ` ${PRICE_NOTE[s.usdFrom]}${now - s.usdAt > USD_OLD_MS ? ` Checked ${ago(s.usdAt, now)}.` : ''}` : ''}
             {s.atLaunchPrice ? ' The pool still sits at its launch price.' : ''}
           </p>
         </div>

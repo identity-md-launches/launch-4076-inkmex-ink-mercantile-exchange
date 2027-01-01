@@ -29,7 +29,7 @@ All sources are public, need no key and allow browser requests.
 | Data | Source |
 | --- | --- |
 | Prices, 24h change, volume, index price, candles, order book | Hyperliquid, XYZ perpetual markets (`wss://api.hyperliquid.xyz/ws`, with `https://api.hyperliquid.xyz/info` as backup) |
-| Spot check for metals | `api.gold-api.com`. Shown for comparison, never used to fill orders |
+| Spot check for gold, silver, platinum and palladium | `api.gold-api.com`. Shown for comparison, never used to fill orders. Left out for copper, where it reads about 10% below the futures |
 | $INKCU name, supply, pool price, block | Ink itself, through `rpc-gel.inkonchain.com` or `rpc-qnd.inkonchain.com` |
 | $INKCU dollar price | DexScreener. While it lists no trades for the pair, the site multiplies the pool price on Ink by DexScreener's $STONKPAD price, and says so |
 

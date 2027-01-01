@@ -4,7 +4,7 @@ import { resetAccount, saved } from '../lib/account'
 import { signedPct, usd } from '../lib/format'
 import { useStore } from '../lib/store'
 import { dialog, dismiss, selectMarket, setShortcuts, shortcutsOn, toast, toasts } from '../lib/ui'
-import { Icon, MarketPrice, Modal, Signed, Tile, changeOf, useQuote } from './bits'
+import { Icon, MarketPrice, Modal, Signed, StaleNote, Tile, changeOf, useQuote } from './bits'
 import { Menu, useAccount } from './Header'
 import { Manage } from './Positions'
 import { Review } from './Ticket'
@@ -16,7 +16,7 @@ function Option({ id, m, on, pick }: { id: string; m: (typeof MARKETS)[number]; 
   return (
     <li id={id} role="option" aria-selected={on} onMouseDown={(e) => e.preventDefault()} onClick={pick}>
       <Tile market={m} /><span className="picker-name"><b>{m.name}</b><small>{m.id}, {m.group}</small></span>
-      <span className="opt-num"><MarketPrice id={m.id} />{ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}</Signed> : null}</span>
+      <span className="opt-num"><MarketPrice id={m.id} />{ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}</Signed> : null}<StaleNote id={m.id} /></span>
     </li>
   )
 }

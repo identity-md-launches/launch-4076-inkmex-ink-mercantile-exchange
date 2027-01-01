@@ -10,6 +10,9 @@ const RPCS = ['https://rpc-gel.inkonchain.com', 'https://rpc-qnd.inkonchain.com'
 /** Uniswap v4 StateView on Ink. */
 const STATE_VIEW = '0x76Fd297e2D437cd7f76d50F01AfE6160f86e9990'
 
+/** A dollar price older than this is shown with its own age. */
+export const USD_OLD_MS = 180_000
+
 export interface InkState {
   status: 'loading' | 'ready' | 'error'
   at: number

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyPrices, closePosition, contractsFor, liquidationPrice, newAccount, openPosition, parseAccount, pnlAt, quoteOrder, replay, summarize, validateOrder, type Candle, type OrderInput } from './engine'
+import { applyPrices, closePosition, contractsFor, liquidationPrice, newAccount, openPosition, parseAccount, pnlAt, quoteOrder, replay, soundLevels, summarize, validateOrder, type Candle, type OrderInput } from './engine'
 import { competitionReturn, themeOf, weekEnd, weekOf, weekStart } from './competition'
 import { codeFrom, decodeResult, encodeResult } from './share'
 import { num, signedPct, signedUsd, tokenUsd } from './format'
@@ -42,6 +42,14 @@ describe('validation', () => {
     expect(validateOrder(a, order({ stop: 2700 }), 3500).stop).toMatch(/liquidation/)
     expect(validateOrder(a, order({ take: 3400 }), 3500).take).toMatch(/above/)
     expect(validateOrder(a, order({ side: 'short', stop: 3600, take: 3400 }), 3500)).toEqual({})
+  })
+})
+
+describe('levels for the ladder and chart', () => {
+  it('blanks a stop on the winning side and keeps valid and empty levels', () => {
+    expect(soundLevels('short', 3578.05, 3935.86, 3220.25, 3500)).toEqual({ stop: NaN, take: 3500 })
+    expect(soundLevels('long', 3500, 3150, 3400, 3400)).toEqual({ stop: 3400, take: NaN })
+    expect(soundLevels('long', 3500, null, null, null)).toEqual({ stop: null, take: null })
   })
 })
 

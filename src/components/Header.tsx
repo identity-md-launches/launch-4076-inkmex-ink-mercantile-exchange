@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { MARKET, MARKETS, type MarketId } from '../config/markets'
 import { account } from '../lib/account'
 import { summarize } from '../lib/engine'
-import { quotes } from '../lib/feed'
-import { num, signedPct, tokenUsd, usd } from '../lib/format'
-import { ink } from '../lib/ink'
+import { isLive, quotes } from '../lib/feed'
+import { ago, dateTimeUtc, num, signedPct, tokenUsd, usd } from '../lib/format'
+import { USD_OLD_MS, ink } from '../lib/ink'
 import { useStore } from '../lib/store'
-import { dialog, selectMarket } from '../lib/ui'
+import { dialog, selectMarket, useNow } from '../lib/ui'
 import { Flash, Icon, Mark, MarketPrice, Modal, Signed, changeOf, useQuote } from './bits'
 
 export const NAV = [
@@ -62,7 +62,7 @@ export function Menu({ active }: { active: string }) {
           ))}
         </ul>
       </nav>
-      <button type="button" className="btn btn-wide" onClick={() => dialog.set({ kind: 'help' })}>Show keyboard shortcuts</button>
+      <button type="button" className="btn btn-wide menu-keys" onClick={() => dialog.set({ kind: 'help' })}>Show keyboard shortcuts</button>
     </Modal>
   )
 }
@@ -73,20 +73,33 @@ function TapeItem({ id, copy }: { id: MarketId; copy?: boolean }) {
     <a href="#trade" tabIndex={copy ? -1 : undefined} onClick={() => selectMarket(id)}>
       <span>{MARKET[id].name}</span>
       <MarketPrice id={id} />
-      {ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}</Signed> : null}
+      {ch ? <Signed value={ch.pct}>{signedPct(ch.pct)}<span className="sr"> in 24h</span></Signed> : null}
     </a>
   )
 }
 
+/** Leads the tape with the time of its prices whenever they are not live. */
+function TapeTime() {
+  const q = useStore(quotes, (v) => v)
+  const now = useNow()
+  const all = Object.values(q)
+  const old = all.filter((x) => !isLive(x, now))
+  if (!old.length) return null
+  return <span className="tape-time">{old.length === all.length ? 'Last prices' : 'Oldest price'} {dateTimeUtc(Math.min(...old.map((x) => x.at)))}</span>
+}
+
 function TapeRow({ copy }: { copy?: boolean }) {
   const s = useStore(ink, (v) => v)
+  const now = useNow(5000)
+  const oldUsd = s.usd !== null && now - s.usdAt > USD_OLD_MS
   return (
     <div className="tape-row" aria-hidden={copy || undefined}>
+      <TapeTime />
       {MARKETS.map((m) => <TapeItem key={m.id} id={m.id} copy={copy} />)}
       <a href="#inkcu" tabIndex={copy ? -1 : undefined}>
         <span>$INKCU</span>
         <span className="num">{s.usd ? tokenUsd(s.usd) : !s.usdTried ? 'Loading' : 'Unavailable'}</span>
-        {s.block ? <span className="muted num">Ink block {num(s.block)}</span> : null}
+        {oldUsd ? <span className="muted">read {ago(s.usdAt, now)}</span> : s.block ? <span className="muted num">Ink block {num(s.block)}</span> : null}
       </a>
     </div>
   )

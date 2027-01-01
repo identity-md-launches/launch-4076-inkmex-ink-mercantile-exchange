@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { MARKET, sizeName } from '../config/markets'
 import { account, closeAtMarket, livePrice, updateLevels } from '../lib/account'
-import { cappedPnl, checkLevels, liquidationPrice, type CloseReason, type Position, type Trade } from '../lib/engine'
+import { cappedPnl, checkLevels, liquidationPrice, soundLevels, type CloseReason, type Position, type Trade } from '../lib/engine'
 import { dateTimeUtc, num, plural, signedPct, signedUsd, usd } from '../lib/format'
 import { useStore } from '../lib/store'
 import { isLive, quotes } from '../lib/feed'
@@ -73,7 +73,9 @@ const Empty = ({ title, body }: { title: string; body: string }) => (
 export function Positions() {
   const { a, sum } = useAccount()
   const now = useNow(5000)
-  const old = a.positions.some((p) => !isLive(quotes.get()[p.market], now))
+  const held = a.positions.map((p) => quotes.get()[p.market])
+  const old = held.some((q) => !isLive(q, now))
+  const oldest = Math.min(...held.flatMap((q) => (q ? [q.at] : [])))
   const [tab, setTab] = useState<'open' | 'history'>('open')
   const tabs = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -93,7 +95,7 @@ export function Positions() {
           <div><dt>Margin used</dt><dd className="num">{usd(sum.margin)}</dd></div>
           <div><dt>Free balance</dt><dd className="num">{usd(sum.free)}</dd></div>
         </dl>
-        {old ? <p className="notice stale" role="status">Some prices are not live. Equity and unrealized P&amp;L use the last price received.</p> : null}
+        {old ? <p className="notice stale" role="status">Some prices are not live. Equity and unrealized P&amp;L use the last price received{Number.isFinite(oldest) ? `, the oldest from ${dateTimeUtc(oldest)}` : ''}.</p> : null}
         <div className="tabs-row">
           <div className="tabs" role="tablist" aria-label="Account" ref={tabs} onKeyDown={(e) => (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && pick(tab === 'open' ? 'history' : 'open')}>
             {([['open', 'Positions', a.positions.length], ['history', 'History', a.trades.length]] as const).map(([k, label, count]) => (
@@ -169,7 +171,7 @@ function ManageOpen({ p, close }: { p: Position; close: () => void }) {
         <div><dt>Price <Freshness id={p.market} /></dt><dd>{q ? <Flash value={q.price}>{num(q.price, m.decimals)}</Flash> : 'Unavailable'}</dd></div>
         <div><dt>Size</dt><dd className="num">{sizeWords(p)} at {p.leverage}x</dd></div>
       </dl>
-      <Ladder market={m} side={p.side} entry={p.entry} units={p.units} margin={p.margin} liq={liq} stop={parseLevel(stop)} take={parseLevel(take)} entryLabel="Your entry" of="position" />
+      <Ladder market={m} side={p.side} entry={p.entry} units={p.units} margin={p.margin} liq={liq} {...soundLevels(p.side, q?.price ?? p.entry, liq, parseLevel(stop), parseLevel(take))} entryLabel="Your entry" of="position" />
       <form className="modal-form" noValidate onSubmit={(e) => { e.preventDefault(); save() }}>
         <div className="pair">{levelField('stop', 'Stop-loss', stop, setStop)}{levelField('take', 'Take-profit', take, setTake)}</div>
         <button type="submit" className="btn btn-wide">Save stop-loss and take-profit</button>

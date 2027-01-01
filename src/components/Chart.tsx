@@ -1,7 +1,7 @@
 import { AreaSeries, CandlestickSeries, ColorType, CrosshairMode, LineStyle, createChart, type IChartApi, type IPriceLine, type ISeriesApi, type UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useRef, useState } from 'react'
 import { MARKET } from '../config/markets'
-import { liquidationPrice, quoteOrder, type Candle } from '../lib/engine'
+import { liquidationPrice, quoteOrder, soundLevels, type Candle } from '../lib/engine'
 import { fetchCandles, quotes, watchCandles, type Interval } from '../lib/feed'
 import { dateTimeUtc, dayUtc, num, signedPct, tone } from '../lib/format'
 import { useStore } from '../lib/store'
@@ -52,7 +52,9 @@ export default function Chart() {
   const order = toOrder(t)
   const mid = quotes.get()[market.id]?.price
   if (mid) {
-    lines.push({ price: quoteOrder({ ...order, contracts: 1 }, mid).liq, title: 'Draft liquidation', kind: 'liq', draft: true }, { price: order.stop, title: 'Draft stop', kind: 'stop', draft: true }, { price: order.take, title: 'Draft target', kind: 'take', draft: true })
+    const { liq } = quoteOrder({ ...order, contracts: 1 }, mid)
+    const draft = soundLevels(t.side, mid, liq, order.stop, order.take)
+    lines.push({ price: liq, title: 'Draft liquidation', kind: 'liq', draft: true }, { price: draft.stop, title: 'Draft stop', kind: 'stop', draft: true }, { price: draft.take, title: 'Draft target', kind: 'take', draft: true })
   }
   const valid = lines.filter((l): l is typeof l & { price: number } => l.price !== null && Number.isFinite(l.price) && l.price > 0)
   const linesKey = JSON.stringify(valid.map((l) => [+l.price.toFixed(market.decimals), l.title, l.kind, l.draft]))
@@ -168,6 +170,13 @@ export default function Chart() {
     }
   }, [market, r, mode, attempt])
 
+  // The chart pins overlapping axis labels to its edge, which would put an off-view price beside the wrong scale value.
+  const drawn = useRef<{ line: IPriceLine; price: number }[]>([])
+  const inView = (price: number) => {
+    const y = series.current?.priceToCoordinate(price) ?? null
+    return y === null || !chart.current || (y >= 0 && y <= chart.current.paneSize().height)
+  }
+
   // Level lines follow positions and the order being written.
   useEffect(() => {
     const s = series.current
@@ -175,15 +184,50 @@ export default function Chart() {
     const colors = { entry: css('--accent-text'), liq: css('--text'), stop: css('--loss'), take: css('--gain') }
     const made: IPriceLine[] = valid.map((l) => {
       const line: Level = { price: l.price, title: l.title, color: colors[l.kind], style: l.draft ? LineStyle.SparseDotted : l.kind === 'entry' ? LineStyle.Solid : LineStyle.Dashed }
-      return s.createPriceLine({ price: line.price, title: line.title, color: line.color, lineStyle: line.style, lineWidth: 1, axisLabelVisible: !l.draft, axisLabelColor: css('--raised-2'), axisLabelTextColor: line.color })
+      return s.createPriceLine({ price: line.price, title: line.title, color: line.color, lineStyle: line.style, lineWidth: 1, axisLabelVisible: inView(line.price), axisLabelColor: css('--raised-2'), axisLabelTextColor: line.color })
     })
+    drawn.current = made.map((line, i) => ({ line, price: valid[i].price }))
     levels.current = valid.map((l) => l.price)
     chart.current?.priceScale('right').applyOptions({ autoScale: true })
     return () => {
+      drawn.current = []
       if (series.current === s) made.forEach((l) => s.removePriceLine(l))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linesKey, state, mode, fit])
+
+  // Liquidation is often far outside the candles. Name the first one that is, open positions before the draft.
+  const [hidden, setHidden] = useState<{ price: number; draft?: boolean } | null>(null)
+  const liqs = useRef<typeof valid>([])
+  liqs.current = valid.filter((l) => l.kind === 'liq')
+  const look = useRef(() => {})
+  look.current = () => {
+    for (const { line, price } of drawn.current) {
+      const show = inView(price)
+      if (line.options().axisLabelVisible !== show) line.applyOptions({ axisLabelVisible: show })
+    }
+    if (state !== 'ready' || fit) return setHidden(null)
+    const out = liqs.current.find((l) => !inView(l.price))
+    setHidden((h) => (h?.price === out?.price && h?.draft === out?.draft ? h : out ? { price: out.price, draft: out.draft } : null))
+  }
+  // The chart settles its price scale while drawing, so look one frame later.
+  useEffect(() => {
+    const f = requestAnimationFrame(() => look.current())
+    return () => cancelAnimationFrame(f)
+  })
+  useEffect(() => {
+    const scale = chart.current!.timeScale()
+    let f = 0
+    const on = () => {
+      cancelAnimationFrame(f)
+      f = requestAnimationFrame(() => look.current())
+    }
+    scale.subscribeVisibleLogicalRangeChange(on)
+    return () => {
+      cancelAnimationFrame(f)
+      if (chart.current) scale.unsubscribeVisibleLogicalRangeChange(on)
+    }
+  }, [])
 
   return (
     <div className="chart">
@@ -222,7 +266,7 @@ export default function Chart() {
           </div>
         ) : null}
       </div>
-      <p className="chart-note">{PLAN[r].candle} candles from Hyperliquid, {market.coin}. Times in UTC.</p>
+      <p className="chart-note">{hidden ? <><span className="chart-far">{hidden.draft ? 'Draft liquidation' : 'Liquidation'} <span className="num">{num(hidden.price, market.decimals)}</span> is outside this view. Choose Levels to show it.</span> </> : null}{PLAN[r].candle} candles from Hyperliquid, {market.coin}. Times in UTC.</p>
     </div>
   )
 }

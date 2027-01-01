@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { MARKET, type Market, type MarketId } from '../config/markets'
 import { connection, isLive, quotes, type Quote } from '../lib/feed'
-import { dateTimeUtc, num, tone } from '../lib/format'
+import { dateTimeUtc, num, signedPct, tone } from '../lib/format'
 import { useStore } from '../lib/store'
 import { copyText, reducedMotion, useNow } from '../lib/ui'
 
@@ -84,7 +84,26 @@ export function Freshness({ id, prefix = '' }: { id: MarketId; prefix?: string }
   if (!q) return <span className="fresh">{conn === 'offline' ? 'Feed unavailable' : 'Connecting'}</span>
   return live
     ? <span className="fresh"><i className="dot" />{prefix}{prefix ? 'live' : 'Live'}</span>
-    : <span className="fresh fresh-old">Last price {dateTimeUtc(q.at)}</span>
+    : <span className="fresh fresh-old">Last price <span>{dateTimeUtc(q.at)}</span></span>
+}
+
+/**
+ * The line under a main price: its 24h change and "Live", or, once the price is old, its time alone.
+ * Both fit one line from 360 px, so nothing moves when the feed connects or drops.
+ */
+export function PriceLine({ id }: { id: MarketId }) {
+  const q = useQuote(id)
+  const live = useLive(q)
+  const ch = changeOf(q)
+  if (q && !live) return <span className="fresh fresh-old">Last <span>{dateTimeUtc(q.at)}</span></span>
+  return <>{ch ? <Signed value={ch.pct}>{signedPct(ch.pct)} <span className="bar-24">24h</span></Signed> : null}<Freshness id={id} /></>
+}
+
+/** The time of a price, shown only while that price is not live. */
+export function StaleNote({ id, className = '' }: { id: MarketId; className?: string }) {
+  const q = useQuote(id)
+  const live = useLive(q)
+  return q && !live ? <small className={className}><Freshness id={id} /></small> : null
 }
 
 export const Skeleton = ({ w, className = '' }: { w: string; className?: string }) => (
